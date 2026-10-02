@@ -1,6 +1,6 @@
 /**
- * Image Extractor for Bulk Image Sender
- * Self-contained DOM extraction logic.
+ * Media Extractor for Bulk Image & Video Sender
+ * Self-contained DOM extraction logic for images and video streams.
  */
 
 function extractPageImages() {
@@ -8,6 +8,9 @@ function extractPageImages() {
   const pageTitle = document.title || window.location.hostname;
   const pageUrl = window.location.href;
   const map = new Map();
+
+  const VIDEO_EXT_REGEX = /\.(mp4|webm|mov|m4v|mkv|ogv|avi)(\?.*)?$/i;
+  const IMAGE_EXT_REGEX = /\.(jpe?g|png|webp|gif|svg|avif|bmp)(\?.*)?$/i;
 
   function parseSrcset(srcsetStr) {
     if (!srcsetStr) return [];
@@ -36,12 +39,14 @@ function extractPageImages() {
     if (clean.startsWith('//')) clean = window.location.protocol + clean;
     try {
       const absUrl = new URL(clean, baseUrl).href;
-      if (!absUrl.startsWith('http://') && !absUrl.startsWith('https://') && !absUrl.startsWith('data:image/')) {
+      if (!absUrl.startsWith('http://') && !absUrl.startsWith('https://') && !absUrl.startsWith('data:image/') && !absUrl.startsWith('data:video/')) {
         return;
       }
       const w = meta.width || 0;
       const h = meta.height || 0;
       if (w === 1 && h === 1) return; // Skip 1x1 tracking pixels
+
+      const isVideo = meta.type === 'video' || VIDEO_EXT_REGEX.test(absUrl);
 
       if (map.has(absUrl)) {
         const ex = map.get(absUrl);
@@ -50,14 +55,15 @@ function extractPageImages() {
           ex.height = Math.max(ex.height, h);
         }
         if (!ex.alt && meta.alt) ex.alt = meta.alt;
+        if (!ex.poster && meta.poster) ex.poster = meta.poster;
         return;
       }
 
-      let format = 'IMG';
+      let format = isVideo ? 'VIDEO' : 'IMG';
       try {
-        if (absUrl.startsWith('data:image/')) {
-          const match = absUrl.match(/^data:image\/([a-zA-Z0-9+]+);/);
-          format = match ? match[1].toUpperCase() : 'DATA';
+        if (absUrl.startsWith('data:')) {
+          const match = absUrl.match(/^data:(?:image|video)\/([a-zA-Z0-9+]+);/);
+          format = match ? match[1].toUpperCase() : (isVideo ? 'VIDEO' : 'DATA');
         } else {
           const pathname = new URL(absUrl).pathname;
           const ext = pathname.split('.').pop();
@@ -68,8 +74,10 @@ function extractPageImages() {
       } catch {}
 
       map.set(absUrl, {
-        id: 'img_' + Math.random().toString(36).substring(2, 9) + '_' + Date.now(),
+        id: (isVideo ? 'vid_' : 'img_') + Math.random().toString(36).substring(2, 9) + '_' + Date.now(),
         url: absUrl,
+        poster: meta.poster || null,
+        type: isVideo ? 'video' : 'image',
         alt: (meta.alt || meta.title || pageTitle || '').trim(),
         width: w,
         height: h,
@@ -83,30 +91,26 @@ function extractPageImages() {
 
   // 1. Scan <img> elements
   try {
-    const imgElements = document.querySelectorAll('img');
-    imgElements.forEach(img => {
-      const w = img.naturalWidth || img.clientWidth || (img.getBoundingClientRect ? Math.round(img.getBoundingClientRect().width) : 0);
-      const h = img.naturalHeight || img.clientHeight || (img.getBoundingClientRect ? Math.round(img.getBoundingClientRect().height) : 0);
+    document.querySelectorAll('img').forEach(img => {
+      const w = img.naturalWidth || img.clientWidth || 0;
+      const h = img.naturalHeight || img.clientHeight || 0;
       const alt = img.alt || img.title || '';
 
-      // Parent link
-      try {
-        const parentAnchor = img.closest('a');
-        if (parentAnchor && parentAnchor.href && /\.(jpe?g|png|webp|gif|svg|avif|bmp)(\?.*)?$/i.test(parentAnchor.href)) {
-          add(parentAnchor.href, { width: Math.max(w, 1000), height: Math.max(h, 1000), alt });
+      const parentA = img.closest('a');
+      if (parentA && parentA.href) {
+        if (VIDEO_EXT_REGEX.test(parentA.href)) {
+          add(parentA.href, { width: Math.max(w, 1280), height: Math.max(h, 720), alt, type: 'video', poster: img.src || img.currentSrc });
+        } else if (IMAGE_EXT_REGEX.test(parentA.href)) {
+          add(parentA.href, { width: Math.max(w, 1000), height: Math.max(h, 1000), alt });
         }
-      } catch {}
+      }
 
-      // Srcset
-      try {
-        const srcset = img.getAttribute('srcset');
-        if (srcset) {
-          const best = parseSrcset(srcset);
-          if (best.length > 0) add(best[0], { width: w, height: h, alt });
-        }
-      } catch {}
+      const srcset = img.getAttribute('srcset');
+      if (srcset) {
+        const best = parseSrcset(srcset);
+        if (best.length > 0) add(best[0], { width: w, height: h, alt });
+      }
 
-      // Data attributes
       const dataSrc = img.dataset.src || img.dataset.original || img.dataset.lazySrc ||
                       img.dataset.zoomSrc || img.dataset.highRes || img.dataset.hiresSrc;
       if (dataSrc) add(dataSrc, { width: w, height: h, alt });
@@ -116,7 +120,34 @@ function extractPageImages() {
     });
   } catch {}
 
-  // 2. Picture source elements
+  // 2. Scan <video> and <source> elements
+  try {
+    document.querySelectorAll('video').forEach(vid => {
+      const w = vid.videoWidth || vid.clientWidth || 0;
+      const h = vid.videoHeight || vid.clientHeight || 0;
+      const poster = vid.poster || '';
+      const alt = vid.title || vid.getAttribute('aria-label') || 'Video Clip';
+
+      if (poster) {
+        add(poster, { width: w, height: h, alt: `${alt} (Poster)` });
+      }
+
+      if (vid.currentSrc) {
+        add(vid.currentSrc, { width: w, height: h, alt, type: 'video', poster });
+      } else if (vid.src) {
+        add(vid.src, { width: w, height: h, alt, type: 'video', poster });
+      }
+
+      vid.querySelectorAll('source').forEach(s => {
+        const src = s.getAttribute('src');
+        if (src) {
+          add(src, { width: w, height: h, alt, type: 'video', poster });
+        }
+      });
+    });
+  } catch {}
+
+  // 3. Picture source elements
   try {
     document.querySelectorAll('picture source[srcset]').forEach(s => {
       const best = parseSrcset(s.getAttribute('srcset'));
@@ -124,25 +155,34 @@ function extractPageImages() {
     });
   } catch {}
 
-  // 3. Standalone image links
+  // 4. Standalone media links
   try {
     document.querySelectorAll('a[href]').forEach(a => {
       const href = a.getAttribute('href');
-      if (href && /\.(jpe?g|png|webp|gif|svg|avif|bmp)(\?.*)?$/i.test(href)) {
-        add(href, { alt: a.textContent || a.title || 'Linked Image' });
+      if (href) {
+        if (VIDEO_EXT_REGEX.test(href)) {
+          add(href, { alt: a.textContent || a.title || 'Linked Video', type: 'video' });
+        } else if (IMAGE_EXT_REGEX.test(href)) {
+          add(href, { alt: a.textContent || a.title || 'Linked Image' });
+        }
       }
     });
   } catch {}
 
-  // 4. OpenGraph / Twitter meta images
+  // 5. OpenGraph / Twitter meta cards (Images and Videos)
   try {
+    document.querySelectorAll('meta[property="og:video"], meta[property="og:video:url"], meta[property="og:video:secure_url"], meta[name="twitter:player:stream"]').forEach(m => {
+      const c = m.getAttribute('content');
+      if (c) add(c, { width: 1920, height: 1080, alt: pageTitle, type: 'video' });
+    });
+
     document.querySelectorAll('meta[property="og:image"], meta[name="twitter:image"]').forEach(m => {
       const c = m.getAttribute('content');
       if (c) add(c, { width: 1200, height: 630, alt: pageTitle });
     });
   } catch {}
 
-  // 5. Prominent CSS Backgrounds
+  // 6. Prominent CSS Backgrounds
   try {
     const bgElements = document.querySelectorAll('header, section, article, div[class*="hero"], div[class*="banner"], div[class*="thumb"], div[class*="cover"], figure');
     const limit = Math.min(bgElements.length, 100);

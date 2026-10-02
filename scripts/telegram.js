@@ -145,6 +145,11 @@
           disable_notification: Boolean(settings.silentNotification)
         };
 
+        if (settings.disableLinkPreview) {
+          payload.disable_web_page_preview = true;
+          payload.link_preview_options = { is_disabled: true };
+        }
+
         const threadId = settings.topicId ? parseInt(String(settings.topicId).trim(), 10) : null;
         if (threadId && !isNaN(threadId)) {
           payload.message_thread_id = threadId;
@@ -184,10 +189,19 @@
 
       const caption = this.formatCaption(imageItem, settings);
       const isSvg = (imageItem.format === 'SVG' || imageUrl.toLowerCase().includes('.svg'));
+      const isVideo = (imageItem.type === 'video' || /\.(mp4|webm|mov|m4v|mkv|ogv|avi)(\?.*)?$/i.test(imageUrl));
       const sendAsDoc = Boolean(settings.sendAsDocument) || isSvg;
 
-      const endpoint = sendAsDoc ? 'sendDocument' : 'sendPhoto';
-      const payloadKey = sendAsDoc ? 'document' : 'photo';
+      let endpoint = 'sendPhoto';
+      let payloadKey = 'photo';
+
+      if (sendAsDoc) {
+        endpoint = 'sendDocument';
+        payloadKey = 'document';
+      } else if (isVideo) {
+        endpoint = 'sendVideo';
+        payloadKey = 'video';
+      }
 
       const payload = {
         chat_id: cleanChatId,
@@ -218,13 +232,13 @@
             messageId: data.result.message_id
           };
         } else {
-          // If sendPhoto failed because Telegram couldn't fetch/process image URL directly,
-          // try falling back to sending as standard message or document if not already tried
-          if (endpoint === 'sendPhoto' && data.description && (data.description.includes('wrong file') || data.description.includes('PHOTO_INVALID'))) {
+          // If sendPhoto or sendVideo failed because Telegram couldn't fetch directly,
+          // try fallback to sending as document or standard text message
+          if ((endpoint === 'sendPhoto' || endpoint === 'sendVideo') && !sendAsDoc) {
             return await this.sendSingleImage(botToken, chatId, imageItem, { ...settings, sendAsDocument: true });
           }
 
-          let errDesc = data.description || 'Telegram API rejected image';
+          let errDesc = data.description || 'Telegram API rejected media';
           if (data.parameters && data.parameters.retry_after) {
             errDesc += ` (Rate limited. Retry after ${data.parameters.retry_after}s)`;
           }
@@ -254,8 +268,9 @@
       }
 
       const media = imageItems.slice(0, 10).map((item, index) => {
+        const isVideo = (item.type === 'video' || /\.(mp4|webm|mov|m4v|mkv|ogv|avi)(\?.*)?$/i.test(item.url || ''));
         const entry = {
-          type: 'photo',
+          type: isVideo ? 'video' : 'photo',
           media: item.url
         };
         // Add caption only to first item in album

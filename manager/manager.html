@@ -288,6 +288,13 @@
                 </label>
               </div>
 
+              <div class="form-group">
+                <label class="checkbox-row">
+                  <input type="checkbox" id="mgrProfDisableLinkPreview">
+                  <span>Disable Web Link Preview (Clean text link)</span>
+                </label>
+              </div>
+
               <div class="modal-test-area">
                 <button id="btnMgrTestProfile" class="btn btn-secondary btn-sm">Test Connection</button>
                 <div id="mgrTestResult" class="test-feedback hidden"></div>
@@ -310,6 +317,7 @@
     <div class="lightbox-content">
       <button id="btnMgrCloseLightbox" class="lightbox-close">&times;</button>
       <img id="mgrLightboxImg" src="" alt="Preview">
+      <video id="mgrLightboxVideo" src="" controls playsinline class="hidden"></video>
       <div class="lightbox-info">
         <span id="mgrLightboxDims">1920 × 1080</span>
         <span id="mgrLightboxTitle">Image Title</span>

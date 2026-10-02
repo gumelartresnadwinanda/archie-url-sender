@@ -17,6 +17,7 @@
     sendMode: 'individual', // 'individual' | 'album'
     sendAsDocument: false,
     sendOnlyUrl: false,
+    disableLinkPreview: false,
     silentNotification: false
   };
 
@@ -106,6 +107,7 @@
         sendMode: data.sendMode || 'individual',
         sendAsDocument: Boolean(data.sendAsDocument),
         sendOnlyUrl: Boolean(data.sendOnlyUrl),
+        disableLinkPreview: Boolean(data.disableLinkPreview),
         silentNotification: Boolean(data.silentNotification)
       });
       profiles.push(newProfile);
@@ -137,6 +139,7 @@
         sendMode: target.sendMode || 'individual',
         sendAsDocument: Boolean(target.sendAsDocument),
         sendOnlyUrl: Boolean(target.sendOnlyUrl),
+        disableLinkPreview: Boolean(target.disableLinkPreview),
         silentNotification: Boolean(target.silentNotification)
       });
 

@@ -65,12 +65,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   const mgrProfSilent = document.getElementById('mgrProfSilent');
   const mgrProfDoc = document.getElementById('mgrProfDoc');
   const mgrProfSendOnlyUrl = document.getElementById('mgrProfSendOnlyUrl');
+  const mgrProfDisableLinkPreview = document.getElementById('mgrProfDisableLinkPreview');
   const btnMgrTestProfile = document.getElementById('btnMgrTestProfile');
   const mgrTestResult = document.getElementById('mgrTestResult');
 
   // Lightbox
   const mgrLightbox = document.getElementById('mgrLightbox');
   const mgrLightboxImg = document.getElementById('mgrLightboxImg');
+  const mgrLightboxVideo = document.getElementById('mgrLightboxVideo');
   const mgrLightboxDims = document.getElementById('mgrLightboxDims');
   const mgrLightboxTitle = document.getElementById('mgrLightboxTitle');
   const btnMgrCloseLightbox = document.getElementById('btnMgrCloseLightbox');
@@ -206,15 +208,17 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     filtered.forEach(img => {
       const tr = document.createElement('tr');
+      const isVideo = img.type === 'video';
       const isHd = (img.width >= 1080 || img.height >= 1080);
-      const dimsLabel = (img.width && img.height) ? `${img.width} × ${img.height}` : (img.format || 'IMG');
+      const dimsLabel = (img.width && img.height) ? `${img.width} × ${img.height}` : (isVideo ? (img.format || 'VIDEO') : (img.format || 'IMG'));
+      const thumbSrc = isVideo ? (img.poster || img.url) : img.url;
 
       tr.innerHTML = `
         <td class="col-cb">
           <input type="checkbox" class="mgr-row-cb" ${selectedIds.has(img.id) ? 'checked' : ''} data-id="${img.id}">
         </td>
         <td class="col-thumb">
-          <img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.alt || '')}" class="table-thumb-preview" data-id="${img.id}">
+          <img src="${escapeHtml(thumbSrc)}" alt="${escapeHtml(img.alt || '')}" class="table-thumb-preview" data-id="${img.id}">
         </td>
         <td class="col-info">
           <div class="table-image-info">
@@ -223,7 +227,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           </div>
         </td>
         <td class="col-dims">
-          <span class="dims-badge ${isHd ? 'hd' : ''}">${dimsLabel}</span>
+          <span class="dims-badge ${isHd ? 'hd' : ''}">${isVideo ? '▶ ' : ''}${dimsLabel}</span>
         </td>
         <td class="col-status">
           <span class="status-badge ${img.status || 'pending'}">${img.status || 'pending'}</span>
@@ -403,7 +407,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         captionFormat: mgrProfFormat.value,
         silentNotification: mgrProfSilent.checked,
         sendAsDocument: mgrProfDoc.checked,
-        sendOnlyUrl: mgrProfSendOnlyUrl.checked
+        sendOnlyUrl: mgrProfSendOnlyUrl.checked,
+        disableLinkPreview: mgrProfDisableLinkPreview?.checked || false
       };
 
       if (editingProfileId) {
@@ -419,8 +424,22 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     // Lightbox Modal Close
-    btnMgrCloseLightbox.addEventListener('click', () => mgrLightbox.classList.add('hidden'));
-    mgrLightbox.querySelector('.lightbox-backdrop').addEventListener('click', () => mgrLightbox.classList.add('hidden'));
+    function closeMgrLightbox() {
+      if (!mgrLightbox) return;
+      mgrLightbox.classList.add('hidden');
+      if (mgrLightboxVideo) {
+        mgrLightboxVideo.pause();
+        mgrLightboxVideo.src = '';
+        mgrLightboxVideo.classList.add('hidden');
+      }
+      if (mgrLightboxImg) {
+        mgrLightboxImg.src = '';
+        mgrLightboxImg.classList.remove('hidden');
+      }
+    }
+
+    btnMgrCloseLightbox.addEventListener('click', closeMgrLightbox);
+    mgrLightbox.querySelector('.lightbox-backdrop').addEventListener('click', closeMgrLightbox);
   }
 
   // ─── Single & Bulk Send Helpers ────────────────────────────────────────────
@@ -551,6 +570,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     mgrProfSilent.checked = p ? Boolean(p.silentNotification) : false;
     mgrProfDoc.checked = p ? Boolean(p.sendAsDocument) : false;
     mgrProfSendOnlyUrl.checked = p ? Boolean(p.sendOnlyUrl) : false;
+    mgrProfDisableLinkPreview.checked = p ? Boolean(p.disableLinkPreview) : false;
 
     mgrTestResult.className = 'test-feedback hidden';
     mgrProfileModal.classList.remove('hidden');
@@ -563,10 +583,30 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // ─── Lightbox ──────────────────────────────────────────────────────────────
   function openLightbox(img) {
-    mgrLightboxImg.src = img.url;
-    mgrLightboxDims.textContent = (img.width && img.height) ? `${img.width} × ${img.height} px` : (img.format || '');
-    mgrLightboxTitle.textContent = img.alt || img.url;
-    mgrLightbox.classList.remove('hidden');
+    const isVideo = img.type === 'video';
+
+    if (isVideo) {
+      if (mgrLightboxImg) mgrLightboxImg.classList.add('hidden');
+      if (mgrLightboxVideo) {
+        mgrLightboxVideo.classList.remove('hidden');
+        mgrLightboxVideo.src = img.url;
+        mgrLightboxVideo.play().catch(() => {});
+      }
+    } else {
+      if (mgrLightboxVideo) {
+        mgrLightboxVideo.pause();
+        mgrLightboxVideo.src = '';
+        mgrLightboxVideo.classList.add('hidden');
+      }
+      if (mgrLightboxImg) {
+        mgrLightboxImg.classList.remove('hidden');
+        mgrLightboxImg.src = img.url;
+      }
+    }
+
+    if (mgrLightboxDims) mgrLightboxDims.textContent = (img.width && img.height) ? `${img.width} × ${img.height} px` : (img.format || (isVideo ? 'VIDEO' : 'IMAGE'));
+    if (mgrLightboxTitle) mgrLightboxTitle.textContent = img.alt || img.url;
+    if (mgrLightbox) mgrLightbox.classList.remove('hidden');
   }
 
   // ─── Alert ─────────────────────────────────────────────────────────────────

@@ -280,6 +280,13 @@
             </label>
           </div>
 
+          <div class="form-field-checkbox">
+            <label class="checkbox-label">
+              <input type="checkbox" id="editDisableLinkPreview">
+              <span>Disable Web Link Preview (Clean text link)</span>
+            </label>
+          </div>
+
           <div class="settings-actions">
             <button id="btnTestProfileConnection" class="btn btn-secondary btn-sm">
               <span id="testProfileSpinner" class="spinner hidden"></span>
@@ -316,6 +323,7 @@
       <div class="lightbox-content">
         <button id="btnCloseLightbox" class="lightbox-close">&times;</button>
         <img id="lightboxImg" src="" alt="Preview">
+        <video id="lightboxVideo" src="" controls playsinline class="hidden"></video>
         <div class="lightbox-info">
           <span id="lightboxDims">1920 × 1080</span>
           <span id="lightboxTitle">Image title</span>
