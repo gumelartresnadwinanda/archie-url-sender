@@ -97,7 +97,6 @@ document.addEventListener('DOMContentLoaded', () => {
   // Lightbox Modal
   const lightboxModal = document.getElementById('lightboxModal');
   const lightboxImg = document.getElementById('lightboxImg');
-  const lightboxVideo = document.getElementById('lightboxVideo');
   const lightboxDims = document.getElementById('lightboxDims');
   const lightboxTitle = document.getElementById('lightboxTitle');
   const btnCloseLightbox = document.getElementById('btnCloseLightbox');
@@ -238,14 +237,8 @@ document.addEventListener('DOMContentLoaded', () => {
     function closeLightboxModal() {
       if (!lightboxModal) return;
       lightboxModal.classList.add('hidden');
-      if (lightboxVideo) {
-        lightboxVideo.pause();
-        lightboxVideo.src = '';
-        lightboxVideo.classList.add('hidden');
-      }
       if (lightboxImg) {
         lightboxImg.src = '';
-        lightboxImg.classList.remove('hidden');
       }
     }
 
@@ -400,7 +393,6 @@ document.addEventListener('DOMContentLoaded', () => {
           const pageUrl = window.location.href;
           const map = new Map();
 
-          const VIDEO_EXT_REGEX = /\.(mp4|webm|mov|m4v|mkv|ogv|avi)(\?.*)?$/i;
           const IMAGE_EXT_REGEX = /\.(jpe?g|png|webp|gif|svg|avif|bmp)(\?.*)?$/i;
 
           function parseSrcset(srcsetStr) {
@@ -430,22 +422,17 @@ document.addEventListener('DOMContentLoaded', () => {
             if (clean.startsWith('//')) clean = window.location.protocol + clean;
             try {
               let absUrl = clean;
-              if (!clean.startsWith('blob:') && !clean.startsWith('data:')) {
+              if (!clean.startsWith('data:')) {
                 absUrl = new URL(clean, baseUrl).href;
               }
 
-              const isHttp = absUrl.startsWith('http://') || absUrl.startsWith('https://');
-              const isData = absUrl.startsWith('data:image/') || absUrl.startsWith('data:video/');
-              const isBlob = absUrl.startsWith('blob:');
-
-              if (!isHttp && !isData && !isBlob) {
+              if (!absUrl.startsWith('http://') && !absUrl.startsWith('https://') && !absUrl.startsWith('data:image/')) {
                 return;
               }
+
               const w = meta.width || 0;
               const h = meta.height || 0;
               if (w === 1 && h === 1) return; // Skip 1x1 tracking pixels
-
-              const isVideo = meta.type === 'video' || isBlob || VIDEO_EXT_REGEX.test(absUrl);
 
               if (map.has(absUrl)) {
                 const ex = map.get(absUrl);
@@ -454,17 +441,14 @@ document.addEventListener('DOMContentLoaded', () => {
                   ex.height = Math.max(ex.height, h);
                 }
                 if (!ex.alt && meta.alt) ex.alt = meta.alt;
-                if (!ex.poster && meta.poster) ex.poster = meta.poster;
                 return;
               }
 
-              let format = isVideo ? 'VIDEO' : 'IMG';
+              let format = 'IMG';
               try {
-                if (isBlob) {
-                  format = 'BLOB/VID';
-                } else if (absUrl.startsWith('data:')) {
-                  const match = absUrl.match(/^data:(?:image|video)\/([a-zA-Z0-9+]+);/);
-                  format = match ? match[1].toUpperCase() : (isVideo ? 'VIDEO' : 'DATA');
+                if (absUrl.startsWith('data:')) {
+                  const match = absUrl.match(/^data:image\/([a-zA-Z0-9+]+);/);
+                  format = match ? match[1].toUpperCase() : 'DATA';
                 } else {
                   const pathname = new URL(absUrl).pathname;
                   const ext = pathname.split('.').pop();
@@ -475,10 +459,8 @@ document.addEventListener('DOMContentLoaded', () => {
               } catch {}
 
               map.set(absUrl, {
-                id: (isVideo ? 'vid_' : 'img_') + Math.random().toString(36).substring(2, 9) + '_' + Date.now(),
+                id: 'img_' + Math.random().toString(36).substring(2, 9) + '_' + Date.now(),
                 url: absUrl,
-                poster: meta.poster || null,
-                type: isVideo ? 'video' : 'image',
                 alt: (meta.alt || meta.title || pageTitle || '').trim(),
                 width: w,
                 height: h,
@@ -498,12 +480,8 @@ document.addEventListener('DOMContentLoaded', () => {
               const alt = img.alt || img.title || '';
 
               const parentA = img.closest('a');
-              if (parentA && parentA.href) {
-                if (VIDEO_EXT_REGEX.test(parentA.href)) {
-                  add(parentA.href, { width: Math.max(w, 1280), height: Math.max(h, 720), alt, type: 'video', poster: img.src || img.currentSrc });
-                } else if (IMAGE_EXT_REGEX.test(parentA.href)) {
-                  add(parentA.href, { width: Math.max(w, 1000), height: Math.max(h, 1000), alt });
-                }
+              if (parentA && parentA.href && IMAGE_EXT_REGEX.test(parentA.href)) {
+                add(parentA.href, { width: Math.max(w, 1000), height: Math.max(h, 1000), alt });
               }
 
               const srcset = img.getAttribute('srcset');
@@ -521,60 +499,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
           } catch {}
 
-          // 2. Scan <video> and <source> elements (including Video.js .vjs-tech, Plyr, JWPlayer, DPlayer, etc.)
-          try {
-            document.querySelectorAll('video, .vjs-tech, [data-vjs-player] video').forEach(vid => {
-              const w = vid.videoWidth || vid.clientWidth || parseInt(vid.getAttribute('width'), 10) || 0;
-              const h = vid.videoHeight || vid.clientHeight || parseInt(vid.getAttribute('height'), 10) || 0;
-              
-              // Find poster (on video tag or parent player container like Video.js .vjs-poster)
-              let poster = vid.poster || vid.getAttribute('poster') || '';
-              if (!poster) {
-                const playerContainer = vid.closest('.video-js, .plyr, .dplayer, [class*="player"]');
-                if (playerContainer) {
-                  const posterDiv = playerContainer.querySelector('.vjs-poster, [class*="poster"]');
-                  if (posterDiv) {
-                    const bg = posterDiv.style?.backgroundImage || window.getComputedStyle(posterDiv).backgroundImage;
-                    if (bg && bg !== 'none' && bg.includes('url(')) {
-                      const match = bg.match(/url\(['"]?(.*?)['"]?\)/i);
-                      if (match && match[1]) poster = match[1];
-                    }
-                  }
-                }
-              }
-
-              const alt = vid.title || vid.getAttribute('aria-label') || pageTitle || 'Video Clip';
-
-              if (poster) {
-                add(poster, { width: w, height: h, alt: `${alt} (Poster)` });
-              }
-
-              // Check all possible video URL sources on the element
-              const sources = [
-                vid.currentSrc,
-                vid.src,
-                vid.getAttribute('src'),
-                vid.dataset?.src,
-                vid.dataset?.url,
-                vid.dataset?.original,
-                vid.dataset?.mp4,
-                vid.dataset?.hls
-              ];
-
-              for (const s of sources) {
-                if (s) add(s, { width: w, height: h, alt, type: 'video', poster });
-              }
-
-              vid.querySelectorAll('source').forEach(s => {
-                const src = s.getAttribute('src') || s.src || s.dataset?.src;
-                if (src) {
-                  add(src, { width: w, height: h, alt, type: 'video', poster });
-                }
-              });
-            });
-          } catch {}
-
-          // 3. Picture source elements
+          // 2. Picture source elements
           try {
             document.querySelectorAll('picture source[srcset]').forEach(s => {
               const best = parseSrcset(s.getAttribute('srcset'));
@@ -582,34 +507,25 @@ document.addEventListener('DOMContentLoaded', () => {
             });
           } catch {}
 
-          // 4. Standalone media links
+          // 3. Standalone image links
           try {
             document.querySelectorAll('a[href]').forEach(a => {
               const href = a.getAttribute('href');
-              if (href) {
-                if (VIDEO_EXT_REGEX.test(href)) {
-                  add(href, { alt: a.textContent || a.title || 'Linked Video', type: 'video' });
-                } else if (IMAGE_EXT_REGEX.test(href)) {
-                  add(href, { alt: a.textContent || a.title || 'Linked Image' });
-                }
+              if (href && IMAGE_EXT_REGEX.test(href)) {
+                add(href, { alt: a.textContent || a.title || 'Linked Image' });
               }
             });
           } catch {}
 
-          // 5. OpenGraph / Twitter meta cards (Images and Videos)
+          // 4. Meta cards
           try {
-            document.querySelectorAll('meta[property="og:video"], meta[property="og:video:url"], meta[property="og:video:secure_url"], meta[name="twitter:player:stream"]').forEach(m => {
-              const c = m.getAttribute('content');
-              if (c) add(c, { width: 1920, height: 1080, alt: pageTitle, type: 'video' });
-            });
-
             document.querySelectorAll('meta[property="og:image"], meta[name="twitter:image"]').forEach(m => {
               const c = m.getAttribute('content');
               if (c) add(c, { width: 1200, height: 630, alt: pageTitle });
             });
           } catch {}
 
-          // 6. Prominent CSS Backgrounds
+          // 5. CSS Backgrounds
           try {
             const bgElements = document.querySelectorAll('header, section, article, div[class*="hero"], div[class*="banner"], div[class*="thumb"], div[class*="cover"], figure');
             const limit = Math.min(bgElements.length, 100);
@@ -741,35 +657,23 @@ document.addEventListener('DOMContentLoaded', () => {
         card.className = `image-card ${selectedIds.has(img.id) ? 'selected' : ''}`;
         card.dataset.id = img.id;
 
-        const isVideo = img.type === 'video';
         const isHd = (img.width >= 1080 || img.height >= 1080);
-        const dimsLabel = (img.width && img.height) ? `${img.width} × ${img.height}` : (isVideo ? (img.format || 'VIDEO') : (img.format || 'IMAGE'));
-
-        let thumbHtml = '';
-        if (isVideo) {
-          if (img.poster) {
-            thumbHtml = `<img src="${escapeHtml(img.poster)}" alt="${escapeHtml(img.alt || 'Video Poster')}" class="image-card-thumb" loading="lazy">`;
-          } else {
-            thumbHtml = `<video src="${escapeHtml(img.url)}#t=0.001" preload="metadata" muted playsinline class="image-card-thumb" style="object-fit:cover; pointer-events:none;"></video>`;
-          }
-        } else {
-          thumbHtml = `<img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.alt || 'Image')}" class="image-card-thumb" loading="lazy">`;
-        }
+        const dimsLabel = (img.width && img.height) ? `${img.width} × ${img.height}` : (img.format || 'IMAGE');
 
         card.innerHTML = `
           <div class="image-card-checkbox-wrap">
             <input type="checkbox" class="image-card-checkbox" ${selectedIds.has(img.id) ? 'checked' : ''} data-id="${img.id}">
           </div>
-          <span class="image-badge-dims ${isHd ? 'hd' : ''}">${isVideo ? '▶ ' : ''}${dimsLabel}</span>
+          <span class="image-badge-dims ${isHd ? 'hd' : ''}">${dimsLabel}</span>
           <div class="image-card-thumb-wrap">
-            ${thumbHtml}
+            <img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.alt || 'Image')}" class="image-card-thumb" loading="lazy">
           </div>
           <div class="image-card-actions">
             <button class="card-action-btn btn-preview" title="Zoom Preview" data-id="${img.id}">
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-              <span>Preview</span>
+              <span>Zoom</span>
             </button>
-            <button class="card-action-btn btn-send-single" title="Send this media" data-id="${img.id}">
+            <button class="card-action-btn btn-send-single" title="Send this image" data-id="${img.id}">
               <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M21.6 3.4a1.8 1.8 0 0 0-1.9-.3L2.8 10.4c-.9.4-1 1.6-.2 2.1l4.8 2.5 1.9 5.8c.2.6.9 1 1.5.8.5-.1.8-.4 1-.8l2.6-3.2 4.9 3.6c.7.5 1.7.2 2-.6l3.5-15.6c.2-.8-.2-1.4-.7-1.6z"/></svg>
               <span>Send</span>
             </button>
@@ -777,13 +681,13 @@ document.addEventListener('DOMContentLoaded', () => {
           <div class="image-card-footer">
             <div class="image-card-title" title="${escapeHtml(img.alt || img.url)}">${escapeHtml(img.alt || img.url)}</div>
             <div class="image-card-meta">
-              <span>${escapeHtml(img.format || (isVideo ? 'VIDEO' : 'IMG'))}</span>
+              <span>${escapeHtml(img.format || 'IMG')}</span>
               <span class="status-pill ${img.status || 'pending'}">${img.status || 'pending'}</span>
             </div>
           </div>
         `;
 
-        // When thumbnail or video loads, update dimensions if natural dimensions available
+        // When thumbnail loads, update dimensions if natural dimensions available
         const imgEl = card.querySelector('img.image-card-thumb');
         if (imgEl) {
           imgEl.addEventListener('load', () => {
@@ -792,22 +696,7 @@ document.addEventListener('DOMContentLoaded', () => {
               img.height = imgEl.naturalHeight;
               const badge = card.querySelector('.image-badge-dims');
               if (badge) {
-                badge.textContent = `${isVideo ? '▶ ' : ''}${img.width} × ${img.height}`;
-                if (img.width >= 1080 || img.height >= 1080) badge.classList.add('hd');
-              }
-            }
-          });
-        }
-
-        const vidEl = card.querySelector('video.image-card-thumb');
-        if (vidEl) {
-          vidEl.addEventListener('loadedmetadata', () => {
-            if ((!img.width || !img.height) && vidEl.videoWidth && vidEl.videoHeight) {
-              img.width = vidEl.videoWidth;
-              img.height = vidEl.videoHeight;
-              const badge = card.querySelector('.image-badge-dims');
-              if (badge) {
-                badge.textContent = `▶ ${img.width} × ${img.height}`;
+                badge.textContent = `${img.width} × ${img.height}`;
                 if (img.width >= 1080 || img.height >= 1080) badge.classList.add('hd');
               }
             }
@@ -1076,28 +965,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // ─── Lightbox Modal ────────────────────────────────────────────────────────
   function openLightbox(img) {
-    const isVideo = img.type === 'video';
-
-    if (isVideo) {
-      if (lightboxImg) lightboxImg.classList.add('hidden');
-      if (lightboxVideo) {
-        lightboxVideo.classList.remove('hidden');
-        lightboxVideo.src = img.url;
-        lightboxVideo.play().catch(() => {});
-      }
-    } else {
-      if (lightboxVideo) {
-        lightboxVideo.pause();
-        lightboxVideo.src = '';
-        lightboxVideo.classList.add('hidden');
-      }
-      if (lightboxImg) {
-        lightboxImg.classList.remove('hidden');
-        lightboxImg.src = img.url;
-      }
-    }
-
-    if (lightboxDims) lightboxDims.textContent = (img.width && img.height) ? `${img.width} × ${img.height} px` : (img.format || (isVideo ? 'VIDEO' : 'IMAGE'));
+    if (lightboxImg) lightboxImg.src = img.url;
+    if (lightboxDims) lightboxDims.textContent = (img.width && img.height) ? `${img.width} × ${img.height} px` : (img.format || 'IMAGE');
     if (lightboxTitle) lightboxTitle.textContent = img.alt || img.url;
     if (lightboxModal) lightboxModal.classList.remove('hidden');
   }

@@ -874,8 +874,7 @@ body {
   align-items: center;
 }
 
-.lightbox-content img,
-.lightbox-content video {
+.lightbox-content img {
   max-width: 100%;
   max-height: 75vh;
   object-fit: contain;

@@ -72,7 +72,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Lightbox
   const mgrLightbox = document.getElementById('mgrLightbox');
   const mgrLightboxImg = document.getElementById('mgrLightboxImg');
-  const mgrLightboxVideo = document.getElementById('mgrLightboxVideo');
   const mgrLightboxDims = document.getElementById('mgrLightboxDims');
   const mgrLightboxTitle = document.getElementById('mgrLightboxTitle');
   const btnMgrCloseLightbox = document.getElementById('btnMgrCloseLightbox');
@@ -208,17 +207,15 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     filtered.forEach(img => {
       const tr = document.createElement('tr');
-      const isVideo = img.type === 'video';
       const isHd = (img.width >= 1080 || img.height >= 1080);
-      const dimsLabel = (img.width && img.height) ? `${img.width} × ${img.height}` : (isVideo ? (img.format || 'VIDEO') : (img.format || 'IMG'));
-      const thumbSrc = isVideo ? (img.poster || img.url) : img.url;
+      const dimsLabel = (img.width && img.height) ? `${img.width} × ${img.height}` : (img.format || 'IMG');
 
       tr.innerHTML = `
         <td class="col-cb">
           <input type="checkbox" class="mgr-row-cb" ${selectedIds.has(img.id) ? 'checked' : ''} data-id="${img.id}">
         </td>
         <td class="col-thumb">
-          <img src="${escapeHtml(thumbSrc)}" alt="${escapeHtml(img.alt || '')}" class="table-thumb-preview" data-id="${img.id}">
+          <img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.alt || '')}" class="table-thumb-preview" data-id="${img.id}">
         </td>
         <td class="col-info">
           <div class="table-image-info">
@@ -227,7 +224,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           </div>
         </td>
         <td class="col-dims">
-          <span class="dims-badge ${isHd ? 'hd' : ''}">${isVideo ? '▶ ' : ''}${dimsLabel}</span>
+          <span class="dims-badge ${isHd ? 'hd' : ''}">${dimsLabel}</span>
         </td>
         <td class="col-status">
           <span class="status-badge ${img.status || 'pending'}">${img.status || 'pending'}</span>
@@ -427,14 +424,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     function closeMgrLightbox() {
       if (!mgrLightbox) return;
       mgrLightbox.classList.add('hidden');
-      if (mgrLightboxVideo) {
-        mgrLightboxVideo.pause();
-        mgrLightboxVideo.src = '';
-        mgrLightboxVideo.classList.add('hidden');
-      }
       if (mgrLightboxImg) {
         mgrLightboxImg.src = '';
-        mgrLightboxImg.classList.remove('hidden');
       }
     }
 
@@ -583,28 +574,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // ─── Lightbox ──────────────────────────────────────────────────────────────
   function openLightbox(img) {
-    const isVideo = img.type === 'video';
-
-    if (isVideo) {
-      if (mgrLightboxImg) mgrLightboxImg.classList.add('hidden');
-      if (mgrLightboxVideo) {
-        mgrLightboxVideo.classList.remove('hidden');
-        mgrLightboxVideo.src = img.url;
-        mgrLightboxVideo.play().catch(() => {});
-      }
-    } else {
-      if (mgrLightboxVideo) {
-        mgrLightboxVideo.pause();
-        mgrLightboxVideo.src = '';
-        mgrLightboxVideo.classList.add('hidden');
-      }
-      if (mgrLightboxImg) {
-        mgrLightboxImg.classList.remove('hidden');
-        mgrLightboxImg.src = img.url;
-      }
-    }
-
-    if (mgrLightboxDims) mgrLightboxDims.textContent = (img.width && img.height) ? `${img.width} × ${img.height} px` : (img.format || (isVideo ? 'VIDEO' : 'IMAGE'));
+    if (mgrLightboxImg) mgrLightboxImg.src = img.url;
+    if (mgrLightboxDims) mgrLightboxDims.textContent = (img.width && img.height) ? `${img.width} × ${img.height} px` : (img.format || 'IMAGE');
     if (mgrLightboxTitle) mgrLightboxTitle.textContent = img.alt || img.url;
     if (mgrLightbox) mgrLightbox.classList.remove('hidden');
   }
