@@ -300,6 +300,14 @@ document.addEventListener('DOMContentLoaded', () => {
         activeTabTitle.title = activeTab.title || '';
         activeTabUrl.textContent = activeTab.url || '';
         activeTabUrl.title = activeTab.url || '';
+        const tabDomainBadge = document.getElementById('tabDomainBadge');
+        if (tabDomainBadge && activeTab.url) {
+          try {
+            tabDomainBadge.textContent = new URL(activeTab.url).hostname.replace(/^www\./, '');
+          } catch {
+            tabDomainBadge.textContent = 'Active Tab';
+          }
+        }
       } else {
         activeTabTitle.textContent = 'No active tab';
         activeTabUrl.textContent = '';
