@@ -170,7 +170,7 @@ async function runBackgroundSend(targetIds, title) {
   startKeepAlive();
 
   try {
-    if (profile.sendMode === 'album' && targetItems.length > 1) {
+    if (profile.sendMode === 'album' && targetItems.length > 1 && !profile.sendOnlyUrl) {
       // Send in batches of 10 photos per album
       for (let i = 0; i < targetItems.length; i += 10) {
         if (abortSend) break;

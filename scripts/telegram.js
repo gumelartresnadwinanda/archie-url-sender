@@ -136,6 +136,52 @@
         return { success: false, error: 'Empty image URL.' };
       }
 
+      // If sendOnlyUrl is enabled, send as clean text message containing the URL / caption
+      if (settings.sendOnlyUrl) {
+        const text = this.formatCaption(imageItem, settings) || imageUrl;
+        const payload = {
+          chat_id: cleanChatId,
+          text: text,
+          disable_notification: Boolean(settings.silentNotification)
+        };
+
+        const threadId = settings.topicId ? parseInt(String(settings.topicId).trim(), 10) : null;
+        if (threadId && !isNaN(threadId)) {
+          payload.message_thread_id = threadId;
+        }
+
+        try {
+          const response = await fetch(`https://api.telegram.org/bot${cleanToken}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+
+          const data = await response.json();
+          if (data.ok) {
+            return {
+              success: true,
+              messageId: data.result.message_id
+            };
+          } else {
+            let errDesc = data.description || 'Telegram API rejected message';
+            if (data.parameters && data.parameters.retry_after) {
+              errDesc += ` (Rate limited. Retry after ${data.parameters.retry_after}s)`;
+            }
+            return {
+              success: false,
+              error: errDesc,
+              retryAfter: data.parameters?.retry_after
+            };
+          }
+        } catch (err) {
+          return {
+            success: false,
+            error: `Network error: ${err.message || err}`
+          };
+        }
+      }
+
       const caption = this.formatCaption(imageItem, settings);
       const isSvg = (imageItem.format === 'SVG' || imageUrl.toLowerCase().includes('.svg'));
       const sendAsDoc = Boolean(settings.sendAsDocument) || isSvg;

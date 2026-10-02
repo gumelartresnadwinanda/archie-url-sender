@@ -64,6 +64,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const mgrProfFormat = document.getElementById('mgrProfFormat');
   const mgrProfSilent = document.getElementById('mgrProfSilent');
   const mgrProfDoc = document.getElementById('mgrProfDoc');
+  const mgrProfSendOnlyUrl = document.getElementById('mgrProfSendOnlyUrl');
   const btnMgrTestProfile = document.getElementById('btnMgrTestProfile');
   const mgrTestResult = document.getElementById('mgrTestResult');
 
@@ -401,7 +402,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         delayMs: parseInt(mgrProfDelay.value, 10) || 600,
         captionFormat: mgrProfFormat.value,
         silentNotification: mgrProfSilent.checked,
-        sendAsDocument: mgrProfDoc.checked
+        sendAsDocument: mgrProfDoc.checked,
+        sendOnlyUrl: mgrProfSendOnlyUrl.checked
       };
 
       if (editingProfileId) {
@@ -548,6 +550,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     mgrProfFormat.value = p ? (p.captionFormat || 'title_and_url') : 'title_and_url';
     mgrProfSilent.checked = p ? Boolean(p.silentNotification) : false;
     mgrProfDoc.checked = p ? Boolean(p.sendAsDocument) : false;
+    mgrProfSendOnlyUrl.checked = p ? Boolean(p.sendOnlyUrl) : false;
 
     mgrTestResult.className = 'test-feedback hidden';
     mgrProfileModal.classList.remove('hidden');

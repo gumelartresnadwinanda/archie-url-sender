@@ -16,6 +16,7 @@
     captionFormat: 'title_and_url',
     sendMode: 'individual', // 'individual' | 'album'
     sendAsDocument: false,
+    sendOnlyUrl: false,
     silentNotification: false
   };
 
@@ -104,6 +105,7 @@
         captionFormat: data.captionFormat || 'title_and_url',
         sendMode: data.sendMode || 'individual',
         sendAsDocument: Boolean(data.sendAsDocument),
+        sendOnlyUrl: Boolean(data.sendOnlyUrl),
         silentNotification: Boolean(data.silentNotification)
       });
       profiles.push(newProfile);
@@ -134,6 +136,7 @@
         captionFormat: target.captionFormat || 'title_and_url',
         sendMode: target.sendMode || 'individual',
         sendAsDocument: Boolean(target.sendAsDocument),
+        sendOnlyUrl: Boolean(target.sendOnlyUrl),
         silentNotification: Boolean(target.silentNotification)
       });
 

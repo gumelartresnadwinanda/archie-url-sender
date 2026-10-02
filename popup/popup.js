@@ -79,6 +79,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const editFormat = document.getElementById('editFormat');
   const editSilentNotification = document.getElementById('editSilentNotification');
   const editSendAsDocument = document.getElementById('editSendAsDocument');
+  const editSendOnlyUrl = document.getElementById('editSendOnlyUrl');
   const btnTestProfileConnection = document.getElementById('btnTestProfileConnection');
   const testProfileSpinner = document.getElementById('testProfileSpinner');
   const btnSaveProfileEdit = document.getElementById('btnSaveProfileEdit');
@@ -877,6 +878,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (editFormat) editFormat.value = p ? (p.captionFormat || 'title_and_url') : 'title_and_url';
     if (editSilentNotification) editSilentNotification.checked = p ? Boolean(p.silentNotification) : false;
     if (editSendAsDocument) editSendAsDocument.checked = p ? Boolean(p.sendAsDocument) : false;
+    if (editSendOnlyUrl) editSendOnlyUrl.checked = p ? Boolean(p.sendOnlyUrl) : false;
 
     if (profileTestResult) profileTestResult.className = 'test-result hidden';
     if (profileListSection) profileListSection.classList.add('hidden');
@@ -924,7 +926,8 @@ document.addEventListener('DOMContentLoaded', () => {
       delayMs: parseInt(editDelay?.value || 600, 10) || 600,
       captionFormat: editFormat?.value || 'title_and_url',
       silentNotification: editSilentNotification?.checked || false,
-      sendAsDocument: editSendAsDocument?.checked || false
+      sendAsDocument: editSendAsDocument?.checked || false,
+      sendOnlyUrl: editSendOnlyUrl?.checked || false
     };
 
     if (editingProfileId) {
