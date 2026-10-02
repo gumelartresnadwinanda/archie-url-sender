@@ -300,6 +300,79 @@
       }
     },
 
+    /**
+     * Send multiple URLs bundled into a single text message bubble (up to 10 URLs per message)
+     */
+    async sendUrlBatch(botToken, chatId, imageItems, settings = {}) {
+      const cleanToken = (botToken || '').trim();
+      const cleanChatId = (chatId || '').trim();
+
+      if (!cleanToken || !cleanChatId) {
+        return { success: false, error: 'Missing Bot Token or Chat ID in settings.' };
+      }
+
+      if (!imageItems || imageItems.length === 0) {
+        return { success: false, error: 'No items to send.' };
+      }
+
+      const format = settings.captionFormat || 'title_and_url';
+      const lines = imageItems.map(item => {
+        const cap = this.formatCaption(item, settings);
+        return cap || item.url;
+      }).filter(Boolean);
+
+      const separator = (format === 'url_only' || format === 'none') ? '\n' : '\n\n';
+      const text = lines.join(separator);
+
+      const payload = {
+        chat_id: cleanChatId,
+        text: text.substring(0, 4096),
+        disable_notification: Boolean(settings.silentNotification)
+      };
+
+      if (settings.disableLinkPreview) {
+        payload.disable_web_page_preview = true;
+        payload.link_preview_options = { is_disabled: true };
+      }
+
+      const threadId = settings.topicId ? parseInt(String(settings.topicId).trim(), 10) : null;
+      if (threadId && !isNaN(threadId)) {
+        payload.message_thread_id = threadId;
+      }
+
+      try {
+        const response = await fetch(`https://api.telegram.org/bot${cleanToken}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        const data = await response.json();
+        if (data.ok) {
+          return {
+            success: true,
+            messageId: data.result.message_id,
+            count: imageItems.length
+          };
+        } else {
+          let errDesc = data.description || 'Telegram API rejected batch message';
+          if (data.parameters && data.parameters.retry_after) {
+            errDesc += ` (Rate limited. Retry after ${data.parameters.retry_after}s)`;
+          }
+          return {
+            success: false,
+            error: errDesc,
+            retryAfter: data.parameters?.retry_after
+          };
+        }
+      } catch (err) {
+        return {
+          success: false,
+          error: `Network error: ${err.message || err}`
+        };
+      }
+    },
+
     sleep(ms) {
       return new Promise(resolve => setTimeout(resolve, ms));
     }

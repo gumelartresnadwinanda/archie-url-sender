@@ -170,7 +170,43 @@ async function runBackgroundSend(targetIds, title) {
   startKeepAlive();
 
   try {
-    if (profile.sendMode === 'album' && targetItems.length > 1 && !profile.sendOnlyUrl) {
+    if (profile.sendOnlyUrl && profile.sendMode === 'album' && targetItems.length > 1) {
+      // Send bundled URLs in batches of 10 per message bubble
+      for (let i = 0; i < targetItems.length; i += 10) {
+        if (abortSend) break;
+        const chunk = targetItems.slice(i, i + 10);
+        sendStatus.currentIdx = Math.min(i + chunk.length, targetItems.length);
+        sendStatus.currentUrl = `Bulk URLs batch (${chunk.length} links)`;
+
+        chrome.runtime.sendMessage({ type: 'BULK_SEND_PROGRESS', status: sendStatus }).catch(() => {});
+
+        const result = await TelegramService.sendUrlBatch(profile.botToken, profile.chatId, chunk, profile);
+        if (result.success) {
+          for (const item of chunk) {
+            await ImageStorage.markStatus(item.id, 'sent');
+          }
+          sendStatus.successCount += chunk.length;
+        } else {
+          // Fallback to sending chunk individually if batch rejected
+          for (const item of chunk) {
+            if (abortSend) break;
+            const singleRes = await TelegramService.sendSingleImage(profile.botToken, profile.chatId, item, profile);
+            if (singleRes.success) {
+              await ImageStorage.markStatus(item.id, 'sent');
+              sendStatus.successCount++;
+            } else {
+              await ImageStorage.markStatus(item.id, 'failed', singleRes.error);
+              sendStatus.failCount++;
+            }
+            await TelegramService.sleep(profile.delayMs || 600);
+          }
+        }
+
+        if (i + 10 < targetItems.length && !abortSend) {
+          await TelegramService.sleep(profile.delayMs || 600);
+        }
+      }
+    } else if (profile.sendMode === 'album' && targetItems.length > 1) {
       // Send in batches of 10 photos per album
       for (let i = 0; i < targetItems.length; i += 10) {
         if (abortSend) break;
