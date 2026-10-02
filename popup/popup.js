@@ -226,6 +226,21 @@ document.addEventListener('DOMContentLoaded', () => {
         render();
       });
     }
+
+    // 11. Keyboard Shortcuts (Escape to close modals)
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (lightboxModal && !lightboxModal.classList.contains('hidden')) {
+          lightboxModal.classList.add('hidden');
+        } else if (settingsDrawer && !settingsDrawer.classList.contains('hidden')) {
+          if (profileEditForm && !profileEditForm.classList.contains('hidden')) {
+            closeProfileEdit();
+          } else {
+            settingsDrawer.classList.add('hidden');
+          }
+        }
+      }
+    });
   }
 
   // ─── Slider Handlers ───────────────────────────────────────────────────────
