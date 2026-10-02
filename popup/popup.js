@@ -1,10 +1,11 @@
 /**
  * Bulk Image Sender - Popup Script
- * Single-tab scoped image extraction, live dimension sliders, instant filtering, and Telegram dispatch.
+ * User-triggered scanning, persistent image list across tab switches,
+ * and reliable background dispatch via Service Worker.
  */
 
 document.addEventListener('DOMContentLoaded', () => {
-  // ─── State (Scoped strictly to current active tab session) ─────────────────
+  // ─── State ─────────────────────────────────────────────────────────────────
   let tabImages = [];
   let selectedIds = new Set();
   let currentFilter = 'all'; // 'all' | 'pending' | 'sent'
@@ -98,7 +99,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const lightboxTitle = document.getElementById('lightboxTitle');
   const btnCloseLightbox = document.getElementById('btnCloseLightbox');
 
-  // ─── Attach All Event Listeners Synchronously First ─────────────────────────
+  // ─── Attach Event Listeners ────────────────────────────────────────────────
   bindEventListeners();
 
   // ─── Initialize Async Data ─────────────────────────────────────────────────
@@ -138,10 +139,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (btnDeleteSelected) {
-      btnDeleteSelected.addEventListener('click', () => {
+      btnDeleteSelected.addEventListener('click', async () => {
         if (selectedIds.size === 0) return;
         tabImages = tabImages.filter(img => !selectedIds.has(img.id));
         selectedIds.clear();
+        await ImageStorage.saveImages(tabImages);
         render();
       });
     }
@@ -182,10 +184,10 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    // 4. Scan Button
+    // 4. Scan Button (Manual trigger only)
     if (btnScanTab) btnScanTab.addEventListener('click', scanCurrentTab);
 
-    // 5. Send Buttons
+    // 5. Send Buttons (Background dispatch)
     if (btnSendAllUnsent) btnSendAllUnsent.addEventListener('click', handleSendTrigger);
     if (btnSendSelected) btnSendSelected.addEventListener('click', handleSendTrigger);
 
@@ -235,21 +237,32 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 10. Clear Actions
     if (btnClearSent) {
-      btnClearSent.addEventListener('click', () => {
+      btnClearSent.addEventListener('click', async () => {
         tabImages = tabImages.filter(img => img.status !== 'sent');
+        await ImageStorage.saveImages(tabImages);
         render();
       });
     }
 
     if (btnClearAll) {
-      btnClearAll.addEventListener('click', () => {
+      btnClearAll.addEventListener('click', async () => {
         tabImages = [];
         selectedIds.clear();
+        await ImageStorage.saveImages([]);
         render();
       });
     }
 
-    // 11. Keyboard Shortcuts (Escape to close modals)
+    // 11. Cancel Background Send Button
+    if (btnCancelSend) {
+      btnCancelSend.addEventListener('click', () => {
+        btnCancelSend.disabled = true;
+        btnCancelSend.textContent = 'Stopping...';
+        chrome.runtime.sendMessage({ type: 'STOP_BULK_SEND' });
+      });
+    }
+
+    // 12. Keyboard Shortcuts (Escape to close modals)
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (lightboxModal && !lightboxModal.classList.contains('hidden')) {
@@ -261,6 +274,32 @@ document.addEventListener('DOMContentLoaded', () => {
             settingsDrawer.classList.add('hidden');
           }
         }
+      }
+    });
+
+    // 13. Background Dispatch Progress Listener
+    chrome.runtime.onMessage.addListener((message) => {
+      if (message.type === 'BULK_SEND_PROGRESS' && message.status) {
+        updateProgressUI(message.status);
+      } else if (message.type === 'BULK_SEND_FINISHED') {
+        hideProgressUI();
+        if (message.aborted) {
+          showAlert(`Sending stopped (${message.status?.successCount || 0} sent, ${message.status?.failCount || 0} failed).`, 'info');
+        } else {
+          showAlert(`Complete: ${message.status?.successCount || 0} sent, ${message.status?.failCount || 0} failed.`, 'success');
+        }
+        ImageStorage.getImages().then(imgs => {
+          tabImages = imgs;
+          render();
+        });
+      }
+    });
+
+    // 14. Live Storage Sync
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName === 'local' && changes.bis_images) {
+        tabImages = changes.bis_images.newValue || [];
+        render();
       }
     });
   }
@@ -281,7 +320,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // ─── Async App Init ────────────────────────────────────────────────────────
   async function startApp() {
     try {
-      // 1. Get active tab
+      // 1. Get active tab info for header badge
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       activeTab = tab || null;
 
@@ -296,23 +335,31 @@ document.addEventListener('DOMContentLoaded', () => {
       // 2. Load Profiles
       await loadProfiles();
 
-      // 3. Scan active tab images
-      if (activeTab?.id && /^https?:\/\//i.test(activeTab.url)) {
-        await scanCurrentTab();
-      } else {
-        render();
-      }
+      // 3. Load Persistent Image List (Does NOT auto-scan, preserves current list)
+      tabImages = await ImageStorage.getImages();
+
+      // 4. Check if a background dispatch is currently active
+      chrome.runtime.sendMessage({ type: 'GET_SEND_STATUS' }, (resp) => {
+        if (resp && resp.status && resp.status.active) {
+          updateProgressUI(resp.status);
+        }
+      });
+
+      render();
     } catch (err) {
       console.warn('Init error:', err);
       render();
     }
   }
 
-  // ─── Tab Scanning Logic ────────────────────────────────────────────────────
+  // ─── Manual Tab Scanning Logic ─────────────────────────────────────────────
   async function scanCurrentTab() {
+    // Refresh current active tab
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    activeTab = tab || null;
+
     if (!activeTab || !activeTab.id || !/^https?:\/\//i.test(activeTab.url)) {
-      showAlert('Open a standard website to scan images.', 'info');
-      render();
+      showAlert('Open a standard webpage to scan images.', 'info');
       return;
     }
 
@@ -320,6 +367,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btnScanTab) btnScanTab.disabled = true;
 
     try {
+      if (tabDomainBadge) {
+        try {
+          tabDomainBadge.textContent = new URL(activeTab.url).hostname.replace(/^www\./, '');
+        } catch {
+          tabDomainBadge.textContent = 'Active Tab';
+        }
+      }
+
       const results = await chrome.scripting.executeScript({
         target: { tabId: activeTab.id },
         func: () => {
@@ -476,9 +531,11 @@ document.addEventListener('DOMContentLoaded', () => {
       if (results && results[0] && Array.isArray(results[0].result)) {
         tabImages = results[0].result;
         selectedIds.clear();
+        await ImageStorage.saveImages(tabImages);
         showAlert(`Found ${tabImages.length} images on this page.`, 'success');
       } else {
         tabImages = [];
+        await ImageStorage.saveImages([]);
         showAlert('No images found on this page.', 'info');
       }
     } catch (err) {
@@ -540,11 +597,11 @@ document.addEventListener('DOMContentLoaded', () => {
       // Send Button Text
       const selectedCount = selectedIds.size;
       if (selectedCount > 0) {
-        if (sendAllBtnText) sendAllBtnText.textContent = `Send Selected to Telegram (${selectedCount})`;
+        if (sendAllBtnText) sendAllBtnText.textContent = `Send Selected (${selectedCount})`;
         if (selectionBar) selectionBar.classList.remove('hidden');
         if (selectedCountText) selectedCountText.textContent = `${selectedCount} selected`;
       } else {
-        if (sendAllBtnText) sendAllBtnText.textContent = `Send Filtered to Telegram (${filtered.length})`;
+        if (sendAllBtnText) sendAllBtnText.textContent = `Send Filtered (${filtered.length})`;
         if (selectionBar) selectionBar.classList.add('hidden');
       }
 
@@ -645,10 +702,10 @@ document.addEventListener('DOMContentLoaded', () => {
           openLightbox(img);
         });
 
-        // Single send
+        // Single send (via background worker)
         card.querySelector('.btn-send-single').addEventListener('click', async (e) => {
           e.stopPropagation();
-          await sendSingle(img);
+          await startBackgroundDispatch([img.id], `Sending ${img.alt || 'image'}`);
         });
 
         fragment.appendChild(card);
@@ -671,7 +728,7 @@ document.addEventListener('DOMContentLoaded', () => {
     render();
   }
 
-  // ─── Telegram Dispatch ─────────────────────────────────────────────────────
+  // ─── Telegram Background Dispatch ──────────────────────────────────────────
   async function handleSendTrigger() {
     const filtered = getFilteredImages();
     let targetImages = [];
@@ -693,78 +750,54 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    await executeDispatch(targetImages);
+    const ids = targetImages.map(img => img.id);
+    await startBackgroundDispatch(ids, `Sending ${ids.length} image(s)`);
   }
 
-  async function sendSingle(img) {
+  async function startBackgroundDispatch(targetIds, title) {
     if (!activeProfile || !activeProfile.botToken || !activeProfile.chatId) {
       showAlert('Configure your Telegram profile first.', 'error');
       settingsDrawer?.classList.remove('hidden');
       return;
     }
 
-    showAlert(`Sending ${img.alt || 'image'} to Telegram...`, 'info');
-    const result = await TelegramService.sendSingleImage(activeProfile.botToken, activeProfile.chatId, img, activeProfile);
-    if (result.success) {
-      img.status = 'sent';
-      showAlert('Image sent to Telegram!', 'success');
-      render();
-    } else {
-      img.status = 'failed';
-      showAlert(`Send failed: ${result.error}`, 'error');
-      render();
-    }
+    updateProgressUI({
+      title: title || `Sending ${targetIds.length} image(s)...`,
+      currentIdx: 0,
+      total: targetIds.length,
+      currentUrl: 'Starting background dispatch...'
+    });
+
+    chrome.runtime.sendMessage({
+      type: 'START_BULK_SEND',
+      targetIds,
+      title
+    }, (resp) => {
+      if (!resp || !resp.success) {
+        hideProgressUI();
+        showAlert(resp?.error || 'Could not start background sending.', 'error');
+      }
+    });
   }
 
-  async function executeDispatch(items) {
-    if (progressOverlay) progressOverlay.classList.remove('hidden');
-    if (progressTitle) progressTitle.textContent = `Sending ${items.length} image(s)...`;
-    let stopRequested = false;
-
-    if (btnCancelSend) {
-      btnCancelSend.onclick = () => {
-        stopRequested = true;
-        btnCancelSend.textContent = 'Stopping...';
-        btnCancelSend.disabled = true;
-      };
+  function updateProgressUI(status) {
+    if (!progressOverlay) return;
+    progressOverlay.classList.remove('hidden');
+    if (progressTitle && status.title) progressTitle.textContent = status.title;
+    if (progressStep && status.total) progressStep.textContent = `${status.currentIdx || 0} / ${status.total}`;
+    if (progressBarFill && status.total) {
+      const pct = Math.round(((status.currentIdx || 0) / status.total) * 100);
+      progressBarFill.style.width = `${pct}%`;
     }
-
-    let successCount = 0;
-    let failCount = 0;
-
-    for (let i = 0; i < items.length; i++) {
-      if (stopRequested) break;
-      const img = items[i];
-      if (progressStep) progressStep.textContent = `${i + 1} / ${items.length}`;
-      if (progressBarFill) progressBarFill.style.width = `${Math.round(((i + 1) / items.length) * 100)}%`;
-      if (progressCurrentUrl) progressCurrentUrl.textContent = img.alt || img.url;
-
-      const res = await TelegramService.sendSingleImage(activeProfile.botToken, activeProfile.chatId, img, activeProfile);
-      if (res.success) {
-        img.status = 'sent';
-        successCount++;
-      } else {
-        img.status = 'failed';
-        failCount++;
-      }
-      render();
-
-      if (i + 1 < items.length && !stopRequested) {
-        await TelegramService.sleep(activeProfile.delayMs || 600);
-      }
-    }
-
-    if (progressOverlay) progressOverlay.classList.add('hidden');
+    if (progressCurrentUrl && status.currentUrl) progressCurrentUrl.textContent = status.currentUrl;
     if (btnCancelSend) {
       btnCancelSend.disabled = false;
       btnCancelSend.textContent = 'Stop Sending';
     }
+  }
 
-    const msg = stopRequested
-      ? `Sending paused (${successCount} sent, ${failCount} failed).`
-      : `Complete: ${successCount} sent, ${failCount} failed.`;
-    showAlert(msg, successCount > 0 ? 'success' : 'error');
-    render();
+  function hideProgressUI() {
+    if (progressOverlay) progressOverlay.classList.add('hidden');
   }
 
   // ─── Profiles Logic ────────────────────────────────────────────────────────
