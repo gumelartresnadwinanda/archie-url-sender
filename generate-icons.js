@@ -47,7 +47,7 @@ function generatePng(size) {
     for (let x = 0; x < width; x++) {
       const pxOffset = rowOffset + 1 + x * 4;
 
-      // Rounded rectangle test
+      // Rounded rectangle test for outer icon container
       const dx = Math.abs(x - (size - 1) / 2) - ((size - 1) / 2 - radius);
       const dy = Math.abs(y - (size - 1) / 2) - ((size - 1) / 2 - radius);
       const isInsideRect = (dx <= 0 || dy <= 0) || (dx * dx + dy * dy <= radius * radius);
@@ -61,16 +61,51 @@ function generatePng(size) {
         continue;
       }
 
-      // Inside rounded background: Gradient from #2AABEE to #229ED9
+      // Inside rounded background: Gradient from #2AABEE (Telegram blue) to #1682BE
       const grad = y / height;
-      const rBg = Math.round(42 * (1 - grad * 0.2));
-      const gBg = Math.round(171 * (1 - grad * 0.1));
-      const bBg = Math.round(238 * (1 - grad * 0.05));
+      const rBg = Math.round(42 * (1 - grad * 0.35));
+      const gBg = Math.round(171 * (1 - grad * 0.25));
+      const bBg = Math.round(238 * (1 - grad * 0.15));
 
-      // Paper airplane shape
-      const nx = (x - center) / (size * 0.38);
-      const ny = (y - center) / (size * 0.38);
+      // Normalized coordinates (-1 to 1)
+      const nx = (x - center) / (size * 0.5);
+      const ny = (y - center) / (size * 0.5);
 
+      // Draw Photo Frame + Mountains + Sun icon in white
+      let isForeground = false;
+      let isAccent = false;
+
+      // Outer photo frame border: from -0.65 to 0.65 in x, -0.65 to 0.65 in y
+      const frameX = Math.abs(nx) <= 0.62 && Math.abs(nx) >= 0.50 && Math.abs(ny) <= 0.62;
+      const frameY = Math.abs(ny) <= 0.62 && Math.abs(ny) >= 0.50 && Math.abs(nx) <= 0.62;
+      const frameCorner = (Math.abs(nx) <= 0.62 && Math.abs(ny) <= 0.62);
+
+      // Inner image content:
+      // 1. Sun circle at top right: center at (0.28, -0.28), radius 0.16
+      const sunDist = Math.hypot(nx - 0.28, ny - (-0.28));
+      const isSun = sunDist <= 0.16;
+
+      // 2. Mountains:
+      // Mountain 1 (left/big): peak at (-0.18, -0.05), slopes down to (-0.55, 0.48) and (0.20, 0.48)
+      // Line left: ny >= -0.05 + (0.48 - -0.05) / (-0.55 - -0.18) * (nx - -0.18) -> ny >= -0.05 - 1.43*(nx + 0.18)
+      // Line right: ny >= -0.05 + (0.48 - -0.05) / (0.20 - -0.18) * (nx - -0.18) -> ny >= -0.05 + 1.39*(nx + 0.18)
+      const inMountain1 = (ny >= -0.05 + 1.43 * Math.abs(nx - (-0.18))) && ny <= 0.48 && nx >= -0.55 && nx <= 0.25;
+
+      // Mountain 2 (right/smaller): peak at (0.22, 0.12), slopes down to (-0.05, 0.48) and (0.50, 0.48)
+      const inMountain2 = (ny >= 0.12 + 1.3 * Math.abs(nx - 0.22)) && ny <= 0.48 && nx >= -0.05 && nx <= 0.52;
+
+      // Frame outline
+      if ((frameX || frameY) && frameCorner) {
+        isForeground = true;
+      } else if (isSun) {
+        isForeground = true;
+      } else if (inMountain1 || inMountain2) {
+        isForeground = true;
+      }
+
+      // Small paper airplane accent at bottom right for Telegram hint
+      const tx = (nx - 0.25) / 0.45;
+      const ty = (ny - 0.25) / 0.45;
       function ptInTriangle(px, py, ax, ay, bx, by, cx, cy) {
         const v0x = cx - ax, v0y = cy - ay;
         const v1x = bx - ax, v1y = by - ay;
@@ -86,16 +121,7 @@ function generatePng(size) {
         return (u >= 0) && (v >= 0) && (u + v < 1);
       }
 
-      let isWhite = false;
-      if (ptInTriangle(nx, ny, -0.65, 0.25, 0.75, -0.65, -0.05, 0.05)) {
-        isWhite = true;
-      } else if (ptInTriangle(nx, ny, -0.05, 0.05, 0.75, -0.65, -0.15, 0.65)) {
-        isWhite = true;
-      } else if (ptInTriangle(nx, ny, -0.15, 0.15, -0.05, 0.05, -0.15, 0.65)) {
-        isWhite = true;
-      }
-
-      if (isWhite) {
+      if (isForeground) {
         rawData[pxOffset] = 255;
         rawData[pxOffset + 1] = 255;
         rawData[pxOffset + 2] = 255;

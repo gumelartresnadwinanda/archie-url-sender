@@ -1,21 +1,20 @@
 /**
- * Bulk Link Sender - Dashboard & Manager Controller
- * Includes multi-profile Telegram destination management.
+ * Bulk Image Sender - Dashboard & Manager Script
+ * Provides complete management of image queues, profiles, imports, and dispatching.
  */
 
 document.addEventListener('DOMContentLoaded', async () => {
-  let allLinks = [];
+  // ─── State ─────────────────────────────────────────────────────────────────
+  let allImages = [];
+  let selectedIds = new Set();
   let currentFilter = 'all';
   let searchQuery = '';
-  let selectedIds = new Set();
-  let isSendingActive = false;
-  let abortSend = false;
+  let profiles = [];
+  let activeProfile = null;
+  let editingProfileId = null;
 
-  // Profile editing state
-  let mgrEditingProfileId = null; // null = new, string = existing
-
-  // DOM Elements
-  const navItems = document.querySelectorAll('.nav-item');
+  // ─── DOM References ────────────────────────────────────────────────────────
+  const sidebarNavItems = document.querySelectorAll('.nav-item');
   const viewPanels = document.querySelectorAll('.view-panel');
   const sidebarPendingBadge = document.getElementById('sidebarPendingBadge');
   const sidebarBotStatus = document.getElementById('sidebarBotStatus');
@@ -27,804 +26,566 @@ document.addEventListener('DOMContentLoaded', async () => {
   const statPending = document.getElementById('statPending');
   const statSent = document.getElementById('statSent');
 
-  // Table & Controls
-  const managerTableBody = document.getElementById('managerTableBody');
-  const managerSelectAll = document.getElementById('managerSelectAll');
-  const managerEmptyState = document.getElementById('managerEmptyState');
-  const managerSearch = document.getElementById('managerSearch');
+  // Table & Filters
   const tabBtns = document.querySelectorAll('.tab-btn');
-  const btnManagerSendAll = document.getElementById('btnManagerSendAll');
-  const btnManagerSendAllText = document.getElementById('btnManagerSendAllText');
-  const btnExportMenu = document.getElementById('btnExportMenu');
-
-  // Profile selector (in links action bar)
+  const managerSearch = document.getElementById('managerSearch');
   const mgrActiveProfileSelect = document.getElementById('mgrActiveProfileSelect');
-
-  // Multi-selection bar
-  const managerSelectionBar = document.getElementById('managerSelectionBar');
-  const managerSelectedText = document.getElementById('managerSelectedText');
-  const btnSendSelectedBatch = document.getElementById('btnSendSelectedBatch');
-  const btnMarkSentBatch = document.getElementById('btnMarkSentBatch');
-  const btnMarkUnsentBatch = document.getElementById('btnMarkUnsentBatch');
-  const btnDeleteSelectedBatch = document.getElementById('btnDeleteSelectedBatch');
+  const btnManagerSendAll = document.getElementById('btnManagerSendAll');
+  const mgrSelectionStrip = document.getElementById('mgrSelectionStrip');
+  const mgrSelectedCount = document.getElementById('mgrSelectedCount');
+  const btnMgrSendSelected = document.getElementById('btnMgrSendSelected');
+  const btnMgrDeleteSelected = document.getElementById('btnMgrDeleteSelected');
+  const mgrSelectAllCheckbox = document.getElementById('mgrSelectAllCheckbox');
+  const managerTableBody = document.getElementById('managerTableBody');
+  const mgrEmptyState = document.getElementById('mgrEmptyState');
+  const mgrFooterCount = document.getElementById('mgrFooterCount');
+  const btnMgrClearSent = document.getElementById('btnMgrClearSent');
+  const btnMgrClearAll = document.getElementById('btnMgrClearAll');
 
   // Import View
   const importTextarea = document.getElementById('importTextarea');
-  const btnRunImport = document.getElementById('btnRunImport');
-  const importFeedback = document.getElementById('importFeedback');
+  const btnExecuteImport = document.getElementById('btnExecuteImport');
+  const importSummaryCard = document.getElementById('importSummaryCard');
 
   // Profiles View
-  const btnMgrAddProfile = document.getElementById('btnMgrAddProfile');
-  const mgrProfileList = document.getElementById('mgrProfileList');
-  const mgrProfileEditCard = document.getElementById('mgrProfileEditCard');
-  const mgrProfileEditTitle = document.getElementById('mgrProfileEditTitle');
-  const btnMgrCancelProfileEdit = document.getElementById('btnMgrCancelProfileEdit');
-  const mgrEditProfileName = document.getElementById('mgrEditProfileName');
-  const mgrEditBotToken = document.getElementById('mgrEditBotToken');
-  const mgrEditChatId = document.getElementById('mgrEditChatId');
-  const mgrEditTopicId = document.getElementById('mgrEditTopicId');
-  const mgrEditDelay = document.getElementById('mgrEditDelay');
-  const mgrEditFormat = document.getElementById('mgrEditFormat');
-  const mgrEditDisablePreview = document.getElementById('mgrEditDisablePreview');
-  const mgrEditSilent = document.getElementById('mgrEditSilent');
-  const btnMgrTestProfilePing = document.getElementById('btnMgrTestProfilePing');
-  const mgrProfileTestSpinner = document.getElementById('mgrProfileTestSpinner');
-  const mgrProfileTestResult = document.getElementById('mgrProfileTestResult');
+  const btnMgrAddNewProfile = document.getElementById('btnMgrAddNewProfile');
+  const mgrProfilesGrid = document.getElementById('mgrProfilesGrid');
+  const mgrProfileModal = document.getElementById('mgrProfileModal');
+  const mgrModalTitle = document.getElementById('mgrModalTitle');
+  const btnMgrCloseModal = document.getElementById('btnMgrCloseModal');
+  const btnMgrCancelProfile = document.getElementById('btnMgrCancelProfile');
   const btnMgrSaveProfile = document.getElementById('btnMgrSaveProfile');
+  const mgrProfName = document.getElementById('mgrProfName');
+  const mgrProfToken = document.getElementById('mgrProfToken');
+  const mgrProfChatId = document.getElementById('mgrProfChatId');
+  const mgrProfTopicId = document.getElementById('mgrProfTopicId');
+  const mgrProfSendMode = document.getElementById('mgrProfSendMode');
+  const mgrProfDelay = document.getElementById('mgrProfDelay');
+  const mgrProfFormat = document.getElementById('mgrProfFormat');
+  const mgrProfSilent = document.getElementById('mgrProfSilent');
+  const mgrProfDoc = document.getElementById('mgrProfDoc');
+  const btnMgrTestProfile = document.getElementById('btnMgrTestProfile');
+  const mgrTestResult = document.getElementById('mgrTestResult');
 
-  // Progress Overlay
-  const mgrProgressOverlay = document.getElementById('mgrProgressOverlay');
-  const mgrProgressTitle = document.getElementById('mgrProgressTitle');
-  const mgrProgressStep = document.getElementById('mgrProgressStep');
-  const mgrProgressBarFill = document.getElementById('mgrProgressBarFill');
-  const mgrProgressCurrentUrl = document.getElementById('mgrProgressCurrentUrl');
-  const btnMgrStopSend = document.getElementById('btnMgrStopSend');
+  // Lightbox
+  const mgrLightbox = document.getElementById('mgrLightbox');
+  const mgrLightboxImg = document.getElementById('mgrLightboxImg');
+  const mgrLightboxDims = document.getElementById('mgrLightboxDims');
+  const mgrLightboxTitle = document.getElementById('mgrLightboxTitle');
+  const btnMgrCloseLightbox = document.getElementById('btnMgrCloseLightbox');
 
-  // ─── Banner Helper ───────────────────────────────────────────────────────────
-  let alertTimer = null;
-  function showAlert(msg, type = 'info', duration = 4000) {
-    if (alertTimer) clearTimeout(alertTimer);
-    managerAlert.textContent = msg;
-    managerAlert.className = `alert-banner ${type}`;
-    managerAlert.classList.remove('hidden');
+  // ─── Init ──────────────────────────────────────────────────────────────────
+  await loadData();
+  setupNavigation();
+  setupEvents();
 
-    if (duration > 0) {
-      alertTimer = setTimeout(() => {
-        managerAlert.classList.add('hidden');
-      }, duration);
-    }
-  }
+  async function loadData() {
+    allImages = await ImageStorage.getImages();
+    profiles = await ImageStorage.getProfiles();
+    const activeId = await ImageStorage.getActiveProfileId();
+    activeProfile = profiles.find(p => p.id === activeId) || profiles[0] || null;
 
-  function formatDate(ts) {
-    if (!ts) return '-';
-    const d = new Date(ts);
-    return d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  }
-
-  // ─── View Switching ──────────────────────────────────────────────────────────
-  navItems.forEach(btn => {
-    btn.addEventListener('click', () => {
-      const viewId = btn.dataset.view;
-      navItems.forEach(n => n.classList.remove('active'));
-      viewPanels.forEach(p => p.classList.remove('active'));
-
-      btn.classList.add('active');
-      const targetPanel = document.getElementById(viewId);
-      if (targetPanel) targetPanel.classList.add('active');
-
-      // When switching to profiles view, refresh it
-      if (viewId === 'profiles-view') {
-        loadProfiles();
-      }
-    });
-  });
-
-  // ─── Initial Load ────────────────────────────────────────────────────────────
-  async function init() {
-    await loadProfiles();
-    await loadLinks();
-    await checkBotHealth();
-  }
-
-  async function checkBotHealth() {
-    const profile = await LinkStorage.getActiveProfile();
-    if (profile && profile.botToken && profile.chatId) {
-      sidebarBotStatus.className = 'bot-status-card connected';
-      botStatusText.textContent = `Profile: ${profile.name}`;
-    } else {
-      sidebarBotStatus.className = 'bot-status-card';
-      botStatusText.textContent = 'No profile configured';
-    }
-  }
-
-  // ─── Profile Management ──────────────────────────────────────────────────────
-
-  async function loadProfiles() {
-    const [profiles, activeId] = await Promise.all([
-      LinkStorage.getProfiles(),
-      LinkStorage.getActiveProfileId()
-    ]);
-
-    // Update profile selector dropdown (in links action bar)
-    mgrActiveProfileSelect.textContent = '';
-    profiles.forEach(profile => {
-      const opt = document.createElement('option');
-      opt.value = profile.id;
-      opt.textContent = profile.name + (profile.chatId ? ` (${profile.chatId})` : '');
-      if (profile.id === activeId) opt.selected = true;
-      mgrActiveProfileSelect.appendChild(opt);
-    });
-
-    // Update profile cards list
-    renderProfileCards(profiles, activeId);
-  }
-
-  function renderProfileCards(profiles, activeId) {
-    mgrProfileList.textContent = '';
-
-    if (profiles.length === 0) {
-      const empty = document.createElement('p');
-      empty.className = 'panel-desc';
-      empty.textContent = 'No profiles yet. Add one to start sending links.';
-      mgrProfileList.appendChild(empty);
-      return;
-    }
-
-    profiles.forEach(profile => {
-      const card = document.createElement('div');
-      card.className = 'mgr-profile-card' + (profile.id === activeId ? ' active' : '');
-      card.dataset.id = profile.id;
-
-      const cardInfo = document.createElement('div');
-      cardInfo.className = 'mgr-profile-card-info';
-
-      const nameBadgeRow = document.createElement('div');
-      nameBadgeRow.className = 'mgr-profile-name-row';
-
-      const nameEl = document.createElement('span');
-      nameEl.className = 'mgr-profile-card-name';
-      nameEl.textContent = profile.name;
-
-      if (profile.id === activeId) {
-        const activeBadge = document.createElement('span');
-        activeBadge.className = 'mgr-active-badge';
-        activeBadge.textContent = 'Active';
-        nameBadgeRow.appendChild(nameEl);
-        nameBadgeRow.appendChild(activeBadge);
-      } else {
-        nameBadgeRow.appendChild(nameEl);
-      }
-
-      const detailEl = document.createElement('div');
-      detailEl.className = 'mgr-profile-card-detail';
-
-      if (profile.botToken && profile.chatId) {
-        detailEl.textContent = `Chat: ${profile.chatId}${profile.topicId ? ' · Topic ' + profile.topicId : ''}`;
-      } else {
-        detailEl.textContent = 'Not configured — click Edit to add credentials';
-      }
-
-      cardInfo.appendChild(nameBadgeRow);
-      cardInfo.appendChild(detailEl);
-
-      const cardActions = document.createElement('div');
-      cardActions.className = 'mgr-profile-card-actions';
-
-      if (profile.id !== activeId) {
-        const setActiveBtn = document.createElement('button');
-        setActiveBtn.className = 'btn btn-secondary btn-sm';
-        setActiveBtn.dataset.action = 'setactive';
-        setActiveBtn.dataset.id = profile.id;
-        setActiveBtn.textContent = 'Set Active';
-        cardActions.appendChild(setActiveBtn);
-      }
-
-      const editBtn = document.createElement('button');
-      editBtn.className = 'btn btn-secondary btn-sm';
-      editBtn.dataset.action = 'edit';
-      editBtn.dataset.id = profile.id;
-      editBtn.textContent = 'Edit';
-      cardActions.appendChild(editBtn);
-
-      if (profiles.length > 1) {
-        const deleteBtn = document.createElement('button');
-        deleteBtn.className = 'btn btn-danger btn-sm';
-        deleteBtn.dataset.action = 'delete';
-        deleteBtn.dataset.id = profile.id;
-        deleteBtn.textContent = 'Delete';
-        cardActions.appendChild(deleteBtn);
-      }
-
-      card.appendChild(cardInfo);
-      card.appendChild(cardActions);
-      mgrProfileList.appendChild(card);
-    });
-  }
-
-  // Profile card action delegation
-  mgrProfileList.addEventListener('click', async (e) => {
-    const btn = e.target.closest('button[data-action]');
-    if (!btn) return;
-
-    const id = btn.dataset.id;
-    const action = btn.dataset.action;
-
-    if (action === 'edit') {
-      await openMgrProfileEditForm(id);
-    } else if (action === 'delete') {
-      const profiles = await LinkStorage.getProfiles();
-      const profile = profiles.find(p => p.id === id);
-      if (!profile) return;
-      if (!confirm(`Delete profile "${profile.name}"? This cannot be undone.`)) return;
-      try {
-        await LinkStorage.deleteProfile(id);
-        await loadProfiles();
-        await checkBotHealth();
-        showAlert(`Profile "${profile.name}" deleted.`, 'info');
-      } catch (err) {
-        showAlert(err.message, 'error');
-      }
-    } else if (action === 'setactive') {
-      await LinkStorage.setActiveProfileId(id);
-      await loadProfiles();
-      await checkBotHealth();
-    }
-  });
-
-  // Active profile dropdown change (links view)
-  mgrActiveProfileSelect.addEventListener('change', async () => {
-    const selectedId = mgrActiveProfileSelect.value;
-    await LinkStorage.setActiveProfileId(selectedId);
-    await loadProfiles();
-    await checkBotHealth();
-  });
-
-  // Add New Profile button
-  btnMgrAddProfile.addEventListener('click', () => {
-    openMgrNewProfileForm();
-  });
-
-  function openMgrNewProfileForm() {
-    mgrEditingProfileId = null;
-    mgrProfileEditTitle.textContent = 'New Profile';
-    mgrEditProfileName.value = '';
-    mgrEditBotToken.value = '';
-    mgrEditChatId.value = '';
-    mgrEditTopicId.value = '';
-    mgrEditDelay.value = 500;
-    mgrEditFormat.value = 'url_only';
-    mgrEditDisablePreview.checked = false;
-    mgrEditSilent.checked = false;
-    mgrProfileTestResult.className = 'test-result hidden';
-    mgrProfileTestResult.textContent = '';
-
-    mgrProfileEditCard.classList.remove('hidden');
-    mgrProfileEditCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
-  async function openMgrProfileEditForm(id) {
-    const profiles = await LinkStorage.getProfiles();
-    const profile = profiles.find(p => p.id === id);
-    if (!profile) return;
-
-    mgrEditingProfileId = id;
-    mgrProfileEditTitle.textContent = `Edit: ${profile.name}`;
-    mgrEditProfileName.value = profile.name || '';
-    mgrEditBotToken.value = profile.botToken || '';
-    mgrEditChatId.value = profile.chatId || '';
-    mgrEditTopicId.value = profile.topicId || '';
-    mgrEditDelay.value = profile.delayMs || 500;
-    mgrEditFormat.value = profile.messageFormat || 'url_only';
-    mgrEditDisablePreview.checked = Boolean(profile.disablePreview);
-    mgrEditSilent.checked = Boolean(profile.silentNotification);
-    mgrProfileTestResult.className = 'test-result hidden';
-    mgrProfileTestResult.textContent = '';
-
-    mgrProfileEditCard.classList.remove('hidden');
-    mgrProfileEditCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
-  btnMgrCancelProfileEdit.addEventListener('click', () => {
-    mgrProfileEditCard.classList.add('hidden');
-  });
-
-  btnMgrTestProfilePing.addEventListener('click', async () => {
-    const token = mgrEditBotToken.value.trim();
-    const chatId = mgrEditChatId.value.trim();
-    const topicId = mgrEditTopicId.value.trim();
-
-    mgrProfileTestResult.classList.remove('hidden', 'success', 'error');
-    mgrProfileTestResult.className = 'test-result';
-    mgrProfileTestResult.textContent = 'Testing connection with Telegram...';
-    mgrProfileTestSpinner.classList.remove('hidden');
-    btnMgrTestProfilePing.disabled = true;
-
-    try {
-      const result = await TelegramService.testConnection(token, chatId, topicId);
-      if (result.success) {
-        mgrProfileTestResult.className = 'test-result success';
-        mgrProfileTestResult.textContent = `✓ Connection verified! Bot @${result.botUsername} sent ping to chat ${chatId}${topicId ? ' (Topic ' + topicId + ')' : ''}.`;
-      } else {
-        mgrProfileTestResult.className = 'test-result error';
-        mgrProfileTestResult.textContent = `✕ Connection test failed: ${result.error}`;
-      }
-    } catch (err) {
-      mgrProfileTestResult.className = 'test-result error';
-      mgrProfileTestResult.textContent = `✕ Error: ${err.message || err}`;
-    } finally {
-      mgrProfileTestSpinner.classList.add('hidden');
-      btnMgrTestProfilePing.disabled = false;
-    }
-  });
-
-  btnMgrSaveProfile.addEventListener('click', async () => {
-    const name = mgrEditProfileName.value.trim();
-    if (!name) {
-      showAlert('Profile name is required.', 'error');
-      return;
-    }
-
-    const data = {
-      name,
-      botToken: mgrEditBotToken.value.trim(),
-      chatId: mgrEditChatId.value.trim(),
-      topicId: mgrEditTopicId.value.trim(),
-      delayMs: parseInt(mgrEditDelay.value, 10) || 500,
-      messageFormat: mgrEditFormat.value,
-      disablePreview: mgrEditDisablePreview.checked,
-      silentNotification: mgrEditSilent.checked
-    };
-
-    try {
-      if (mgrEditingProfileId) {
-        await LinkStorage.updateProfile(mgrEditingProfileId, data);
-        showAlert(`Profile "${name}" updated successfully!`, 'success');
-      } else {
-        const newProfile = await LinkStorage.addProfile(data);
-        await LinkStorage.setActiveProfileId(newProfile.id);
-        showAlert(`Profile "${name}" created and set as active!`, 'success');
-      }
-
-      mgrProfileEditCard.classList.add('hidden');
-      await loadProfiles();
-      await checkBotHealth();
-    } catch (err) {
-      showAlert(`Failed to save: ${err.message}`, 'error');
-    }
-  });
-
-  // ─── Links ───────────────────────────────────────────────────────────────────
-
-  async function loadLinks() {
-    allLinks = await LinkStorage.getLinks();
-    updateStats();
+    renderStats();
+    renderProfileDropdown();
     renderTable();
+    renderProfilesGrid();
+    checkBotStatus();
   }
 
-  function updateStats() {
-    const total = allLinks.length;
-    const pending = allLinks.filter(l => l.status === 'pending' || l.status === 'failed').length;
-    const sent = allLinks.filter(l => l.status === 'sent').length;
+  // ─── Navigation ────────────────────────────────────────────────────────────
+  function setupNavigation() {
+    sidebarNavItems.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const viewId = btn.dataset.view;
+        sidebarNavItems.forEach(b => b.classList.remove('active'));
+        viewPanels.forEach(p => p.classList.remove('active'));
+
+        btn.classList.add('active');
+        document.getElementById(viewId)?.classList.add('active');
+      });
+    });
+  }
+
+  // ─── Bot Status Check ──────────────────────────────────────────────────────
+  async function checkBotStatus() {
+    if (!activeProfile || !activeProfile.botToken) {
+      botStatusText.textContent = 'Bot: No Token';
+      sidebarBotStatus.querySelector('.status-indicator').className = 'status-indicator';
+      return;
+    }
+
+    botStatusText.textContent = 'Checking Bot...';
+    const res = await TelegramService.getMe(activeProfile.botToken);
+    if (res.success) {
+      botStatusText.textContent = `Bot: @${res.bot.username || res.bot.first_name}`;
+      sidebarBotStatus.querySelector('.status-indicator').className = 'status-indicator online';
+    } else {
+      botStatusText.textContent = 'Bot: Offline / Error';
+      sidebarBotStatus.querySelector('.status-indicator').className = 'status-indicator';
+    }
+  }
+
+  // ─── Render Stats ──────────────────────────────────────────────────────────
+  function renderStats() {
+    const total = allImages.length;
+    const pending = allImages.filter(img => img.status === 'pending' || img.status === 'failed').length;
+    const sent = allImages.filter(img => img.status === 'sent').length;
 
     statTotal.textContent = total;
     statPending.textContent = pending;
     statSent.textContent = sent;
     sidebarPendingBadge.textContent = pending;
-
-    btnManagerSendAllText.textContent = `Send All Unsent (${pending})`;
-    btnManagerSendAll.disabled = pending === 0;
+    mgrFooterCount.textContent = `${total} total image${total === 1 ? '' : 's'}`;
   }
 
-  function getFilteredLinks() {
-    return allLinks.filter(item => {
-      if (currentFilter === 'pending' && item.status === 'sent') return false;
-      if (currentFilter === 'sent' && item.status !== 'sent') return false;
+  // ─── Profiles Dropdown ─────────────────────────────────────────────────────
+  function renderProfileDropdown() {
+    mgrActiveProfileSelect.innerHTML = '';
+    profiles.forEach(p => {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.name || 'Default';
+      if (p.id === activeProfile?.id) opt.selected = true;
+      mgrActiveProfileSelect.appendChild(opt);
+    });
+  }
+
+  mgrActiveProfileSelect.addEventListener('change', async (e) => {
+    const id = e.target.value;
+    await ImageStorage.setActiveProfileId(id);
+    activeProfile = profiles.find(p => p.id === id) || null;
+    checkBotStatus();
+    renderProfilesGrid();
+    showAlert(`Active profile set to "${activeProfile?.name || 'Default'}"`, 'info');
+  });
+
+  // ─── Table Render ──────────────────────────────────────────────────────────
+  function getFilteredImages() {
+    return allImages.filter(img => {
+      if (currentFilter === 'pending' && img.status === 'sent') return false;
+      if (currentFilter === 'sent' && img.status !== 'sent') return false;
 
       if (searchQuery) {
         const q = searchQuery.toLowerCase();
-        const matchesUrl = item.url && item.url.toLowerCase().includes(q);
-        const matchesTitle = item.title && item.title.toLowerCase().includes(q);
-        const matchesDomain = item.domain && item.domain.toLowerCase().includes(q);
-        if (!matchesUrl && !matchesTitle && !matchesDomain) return false;
+        const matchAlt = (img.alt || '').toLowerCase().includes(q);
+        const matchUrl = (img.url || '').toLowerCase().includes(q);
+        const matchFormat = (img.format || '').toLowerCase().includes(q);
+        if (!matchAlt && !matchUrl && !matchFormat) return false;
       }
-
       return true;
     });
   }
 
   function renderTable() {
-    const filtered = getFilteredLinks();
-    managerTableBody.textContent = '';
+    const filtered = getFilteredImages();
+    renderStats();
+
+    // Selection Strip
+    if (selectedIds.size > 0) {
+      mgrSelectionStrip.classList.remove('hidden');
+      mgrSelectedCount.textContent = `${selectedIds.size} images selected`;
+    } else {
+      mgrSelectionStrip.classList.add('hidden');
+    }
+
+    // Select All Checkbox
+    const visibleSelected = filtered.filter(img => selectedIds.has(img.id)).length;
+    mgrSelectAllCheckbox.checked = filtered.length > 0 && visibleSelected === filtered.length;
+    mgrSelectAllCheckbox.indeterminate = visibleSelected > 0 && visibleSelected < filtered.length;
+
+    managerTableBody.innerHTML = '';
 
     if (filtered.length === 0) {
-      managerEmptyState.classList.remove('hidden');
-      managerSelectAll.disabled = true;
-      managerSelectAll.checked = false;
-      updateSelectionBar();
+      mgrEmptyState.classList.remove('hidden');
       return;
     }
 
-    managerEmptyState.classList.add('hidden');
-    managerSelectAll.disabled = false;
+    mgrEmptyState.classList.add('hidden');
+    const fragment = document.createDocumentFragment();
 
-    const allFilteredSelected = filtered.every(item => selectedIds.has(item.id));
-    managerSelectAll.checked = filtered.length > 0 && allFilteredSelected;
-
-    filtered.forEach(item => {
+    filtered.forEach(img => {
       const tr = document.createElement('tr');
-      tr.dataset.id = item.id;
+      const isHd = (img.width >= 1080 || img.height >= 1080);
+      const dimsLabel = (img.width && img.height) ? `${img.width} × ${img.height}` : (img.format || 'IMG');
 
-      const isChecked = selectedIds.has(item.id);
-      const statusClass = item.status === 'sent' ? 'sent' : (item.status === 'failed' ? 'failed' : 'pending');
-      const statusLabel = item.status === 'sent' ? 'Sent' : (item.status === 'failed' ? 'Failed' : 'Pending');
+      tr.innerHTML = `
+        <td class="col-cb">
+          <input type="checkbox" class="mgr-row-cb" ${selectedIds.has(img.id) ? 'checked' : ''} data-id="${img.id}">
+        </td>
+        <td class="col-thumb">
+          <img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.alt || '')}" class="table-thumb-preview" data-id="${img.id}">
+        </td>
+        <td class="col-info">
+          <div class="table-image-info">
+            <span class="table-image-title" title="${escapeHtml(img.alt || img.url)}">${escapeHtml(img.alt || img.url)}</span>
+            <a href="${escapeHtml(img.url)}" target="_blank" class="table-image-url" title="${escapeHtml(img.url)}">${escapeHtml(img.url)}</a>
+          </div>
+        </td>
+        <td class="col-dims">
+          <span class="dims-badge ${isHd ? 'hd' : ''}">${dimsLabel}</span>
+        </td>
+        <td class="col-status">
+          <span class="status-badge ${img.status || 'pending'}">${img.status || 'pending'}</span>
+        </td>
+        <td class="col-actions">
+          <div class="table-actions-cell">
+            <button class="btn btn-secondary btn-sm btn-tbl-send" data-id="${img.id}" title="Send this image">Send</button>
+            <button class="btn btn-danger btn-sm btn-tbl-del" data-id="${img.id}" title="Delete image">&times;</button>
+          </div>
+        </td>
+      `;
 
-      // Checkbox
-      const tdCb = document.createElement('td');
-      tdCb.className = 'th-cb';
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.className = 'mgr-checkbox';
-      cb.dataset.id = item.id;
-      cb.checked = isChecked;
-      tdCb.appendChild(cb);
+      // Checkbox event
+      tr.querySelector('.mgr-row-cb').addEventListener('change', (e) => {
+        if (e.target.checked) selectedIds.add(img.id);
+        else selectedIds.delete(img.id);
+        renderTable();
+      });
 
-      // Domain
-      const tdDomain = document.createElement('td');
-      tdDomain.className = 'th-domain';
-      const domainTag = document.createElement('span');
-      domainTag.className = 'cell-domain-tag';
-      domainTag.textContent = item.domain || 'web';
-      tdDomain.appendChild(domainTag);
+      // Preview click
+      tr.querySelector('.table-thumb-preview').addEventListener('click', () => openLightbox(img));
 
-      // Title & URL
-      const tdTitle = document.createElement('td');
-      tdTitle.className = 'th-title';
-      const titleDiv = document.createElement('div');
-      titleDiv.className = 'cell-title-text';
-      titleDiv.title = item.title || item.url;
-      titleDiv.textContent = item.title || item.url;
-      const urlAnchor = document.createElement('a');
-      urlAnchor.href = item.url;
-      urlAnchor.target = '_blank';
-      urlAnchor.className = 'cell-url-anchor';
-      urlAnchor.title = item.url;
-      urlAnchor.textContent = item.url;
-      tdTitle.appendChild(titleDiv);
-      tdTitle.appendChild(urlAnchor);
+      // Send single
+      tr.querySelector('.btn-tbl-send').addEventListener('click', async () => {
+        await sendSingleImage(img);
+      });
 
-      // Status
-      const tdStatus = document.createElement('td');
-      tdStatus.className = 'th-status';
-      const statusPill = document.createElement('span');
-      statusPill.className = `status-pill ${statusClass}`;
-      if (item.errorMessage) statusPill.title = item.errorMessage;
-      statusPill.textContent = statusLabel;
-      tdStatus.appendChild(statusPill);
+      // Delete single
+      tr.querySelector('.btn-tbl-del').addEventListener('click', async () => {
+        await ImageStorage.deleteImage(img.id);
+        selectedIds.delete(img.id);
+        allImages = await ImageStorage.getImages();
+        renderTable();
+      });
 
-      // Date
-      const tdDate = document.createElement('td');
-      tdDate.className = 'th-date';
-      const dateSpan = document.createElement('span');
-      dateSpan.className = 'cell-date-text';
-      dateSpan.textContent = formatDate(item.addedAt);
-      tdDate.appendChild(dateSpan);
-
-      // Actions
-      const tdActions = document.createElement('td');
-      tdActions.className = 'th-actions';
-      const actionsCell = document.createElement('div');
-      actionsCell.className = 'table-actions-cell';
-
-      const sendBtn = document.createElement('button');
-      sendBtn.className = 'icon-btn-action send-action';
-      sendBtn.dataset.action = 'send';
-      sendBtn.dataset.id = item.id;
-      sendBtn.title = 'Send bubble to Telegram';
-      sendBtn.textContent = '✈';
-
-      const deleteBtn = document.createElement('button');
-      deleteBtn.className = 'icon-btn-action delete-action';
-      deleteBtn.dataset.action = 'delete';
-      deleteBtn.dataset.id = item.id;
-      deleteBtn.title = 'Delete link';
-      deleteBtn.textContent = '🗑';
-
-      actionsCell.appendChild(sendBtn);
-      actionsCell.appendChild(deleteBtn);
-      tdActions.appendChild(actionsCell);
-
-      tr.appendChild(tdCb);
-      tr.appendChild(tdDomain);
-      tr.appendChild(tdTitle);
-      tr.appendChild(tdStatus);
-      tr.appendChild(tdDate);
-      tr.appendChild(tdActions);
-
-      managerTableBody.appendChild(tr);
+      fragment.appendChild(tr);
     });
 
-    updateSelectionBar();
+    managerTableBody.appendChild(fragment);
   }
 
-  // Checkbox interactions
-  managerTableBody.addEventListener('click', async (e) => {
-    const target = e.target.closest('button, input');
-    if (!target) return;
-
-    const id = target.dataset.id;
-    if (!id) return;
-
-    if (target.classList.contains('mgr-checkbox')) {
-      if (target.checked) selectedIds.add(id);
-      else selectedIds.delete(id);
-      updateSelectionBar();
-
-      const filtered = getFilteredLinks();
-      managerSelectAll.checked = filtered.length > 0 && filtered.every(item => selectedIds.has(item.id));
-      return;
-    }
-
-    const action = target.dataset.action;
-    if (action === 'send') {
-      await sendSingleLink(id, target);
-    } else if (action === 'delete') {
-      await deleteSingleLink(id);
-    }
-  });
-
-  managerSelectAll.addEventListener('change', () => {
-    const filtered = getFilteredLinks();
-    if (managerSelectAll.checked) {
-      filtered.forEach(item => selectedIds.add(item.id));
-    } else {
-      filtered.forEach(item => selectedIds.delete(item.id));
-    }
-    renderTable();
-  });
-
-  function updateSelectionBar() {
-    const count = selectedIds.size;
-    if (count > 0) {
-      managerSelectionBar.classList.remove('hidden');
-      managerSelectedText.textContent = `${count} link(s) selected`;
-    } else {
-      managerSelectionBar.classList.add('hidden');
-    }
-  }
-
-  // Filter tabs & Search
-  tabBtns.forEach(btn => {
-    btn.addEventListener('click', () => {
-      tabBtns.forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      currentFilter = btn.dataset.filter;
-      renderTable();
-    });
-  });
-
-  managerSearch.addEventListener('input', (e) => {
-    searchQuery = e.target.value.trim();
-    renderTable();
-  });
-
-  // ─── Sending ─────────────────────────────────────────────────────────────────
-
-  async function getActiveProfile() {
-    const profile = await LinkStorage.getActiveProfile();
-    if (!profile || !profile.botToken || !profile.chatId) {
-      showAlert('Please configure a Telegram profile with Bot Token and Chat ID first. Go to Telegram Profiles.', 'error', 6000);
-      return null;
-    }
-    return profile;
-  }
-
-  async function deleteSingleLink(id) {
-    selectedIds.delete(id);
-    await LinkStorage.deleteLink(id);
-    await loadLinks();
-  }
-
-  async function sendSingleLink(id, buttonEl) {
-    const profile = await getActiveProfile();
-    if (!profile) return;
-
-    const item = allLinks.find(l => l.id === id);
-    if (!item) return;
-
-    buttonEl.disabled = true;
-    const origText = buttonEl.textContent;
-    buttonEl.textContent = '⏳';
-
-    try {
-      const result = await TelegramService.sendSingleBubble(profile.botToken, profile.chatId, item, profile);
-      if (result.success) {
-        await LinkStorage.markStatus(id, 'sent');
-        showAlert(`Sent bubble: ${item.domain || item.url}`, 'success');
-      } else {
-        await LinkStorage.markStatus(id, 'failed', result.error);
-        showAlert(`Telegram error: ${result.error}`, 'error');
-      }
-      await loadLinks();
-    } catch (err) {
-      showAlert(`Error: ${err.message}`, 'error');
-    } finally {
-      buttonEl.textContent = origText;
-      buttonEl.disabled = false;
-    }
-  }
-
-  // Batch actions
-  btnDeleteSelectedBatch.addEventListener('click', async () => {
-    if (selectedIds.size === 0) return;
-    if (!confirm(`Are you sure you want to delete ${selectedIds.size} link(s)?`)) return;
-
-    await LinkStorage.deleteLinks(Array.from(selectedIds));
-    selectedIds.clear();
-    await loadLinks();
-    showAlert('Selected links deleted.', 'info');
-  });
-
-  btnMarkSentBatch.addEventListener('click', async () => {
-    if (selectedIds.size === 0) return;
-    for (const id of selectedIds) {
-      await LinkStorage.markStatus(id, 'sent');
-    }
-    selectedIds.clear();
-    await loadLinks();
-    showAlert('Marked selected links as sent.', 'success');
-  });
-
-  btnMarkUnsentBatch.addEventListener('click', async () => {
-    if (selectedIds.size === 0) return;
-    for (const id of selectedIds) {
-      await LinkStorage.markStatus(id, 'pending');
-    }
-    selectedIds.clear();
-    await loadLinks();
-    showAlert('Marked selected links as pending.', 'info');
-  });
-
-  // Bulk Sending Engine
-  async function runBulkSend(items, title) {
-    const profile = await getActiveProfile();
-    if (!profile) return;
-
-    if (items.length === 0) {
-      showAlert('No links to send.', 'info');
-      return;
-    }
-
-    const targetIds = items.map(item => item.id);
-    chrome.runtime.sendMessage({ type: 'START_BULK_SEND', targetIds, title }, (response) => {
-      if (response && response.success) {
-        isSendingActive = true;
-      } else {
-        showAlert(`Failed to start: ${response?.error || 'Unknown'}`, 'error');
-      }
-    });
-  }
-  
-  // Handle Background Progress Messages
-  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-    if (msg.type === 'BULK_SEND_PROGRESS' && msg.status) {
-      const s = msg.status;
-      isSendingActive = true;
-      mgrProgressOverlay.classList.remove('hidden');
-      mgrProgressTitle.textContent = s.title || 'Sending to Telegram...';
-      mgrProgressStep.textContent = `${s.currentIdx} / ${s.total}`;
-      const pct = Math.round((s.currentIdx / s.total) * 100);
-      mgrProgressBarFill.style.width = `${pct}%`;
-      mgrProgressCurrentUrl.textContent = `Sending ${s.currentUrl}...`;
-      btnMgrStopSend.disabled = false;
-      loadLinks(); // Refresh table
-    } else if (msg.type === 'BULK_SEND_FINISHED') {
-      isSendingActive = false;
-      mgrProgressOverlay.classList.add('hidden');
-      const s = msg.status;
-      if (!msg.aborted) {
-        showAlert(`Bulk send complete: ${s.successCount} sent, ${s.failCount} failed.`, s.successCount > 0 ? 'success' : 'error');
-      } else {
-        showAlert(`Queue paused (${s.successCount} sent, ${s.failCount} failed).`, 'info');
-      }
-      selectedIds.clear();
-      loadLinks();
-    }
-  });
-
-  // Check on load if background sending is active
-  async function checkBackgroundStatus() {
-    return new Promise(resolve => {
-      chrome.runtime.sendMessage({ type: 'GET_SEND_STATUS' }, (response) => {
-        if (response && response.status && response.status.active) {
-          const s = response.status;
-          isSendingActive = true;
-          mgrProgressOverlay.classList.remove('hidden');
-          mgrProgressTitle.textContent = s.title || 'Sending to Telegram...';
-          mgrProgressStep.textContent = `${s.currentIdx} / ${s.total}`;
-          const pct = s.total > 0 ? Math.round((s.currentIdx / s.total) * 100) : 0;
-          mgrProgressBarFill.style.width = `${pct}%`;
-          mgrProgressCurrentUrl.textContent = `Sending ${s.currentUrl}...`;
-        }
-        resolve();
+  // ─── Setup Events ──────────────────────────────────────────────────────────
+  function setupEvents() {
+    // Filter Tabs
+    tabBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        tabBtns.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentFilter = btn.dataset.filter;
+        renderTable();
       });
     });
+
+    // Search
+    managerSearch.addEventListener('input', (e) => {
+      searchQuery = e.target.value.trim();
+      renderTable();
+    });
+
+    // Select All Checkbox
+    mgrSelectAllCheckbox.addEventListener('change', () => {
+      const filtered = getFilteredImages();
+      if (mgrSelectAllCheckbox.checked) {
+        filtered.forEach(img => selectedIds.add(img.id));
+      } else {
+        filtered.forEach(img => selectedIds.delete(img.id));
+      }
+      renderTable();
+    });
+
+    // Delete Selected
+    btnMgrDeleteSelected.addEventListener('click', async () => {
+      if (selectedIds.size === 0) return;
+      const ids = Array.from(selectedIds);
+      await ImageStorage.deleteImages(ids);
+      selectedIds.clear();
+      allImages = await ImageStorage.getImages();
+      showAlert(`Deleted ${ids.length} image(s).`, 'info');
+      renderTable();
+    });
+
+    // Send Selected
+    btnMgrSendSelected.addEventListener('click', async () => {
+      if (selectedIds.size === 0) return;
+      startBulkSend(Array.from(selectedIds), `Sending ${selectedIds.size} images`);
+    });
+
+    // Send All Unsent
+    btnManagerSendAll.addEventListener('click', async () => {
+      const pending = allImages.filter(img => img.status === 'pending' || img.status === 'failed');
+      if (pending.length === 0) {
+        showAlert('No unsent images to send.', 'info');
+        return;
+      }
+      startBulkSend(pending.map(img => img.id), `Sending ${pending.length} unsent images`);
+    });
+
+    // Clear Actions
+    btnMgrClearSent.addEventListener('click', async () => {
+      await ImageStorage.clearSentImages();
+      allImages = await ImageStorage.getImages();
+      showAlert('Cleared sent images from queue.', 'info');
+      renderTable();
+    });
+
+    btnMgrClearAll.addEventListener('click', async () => {
+      if (confirm('Are you sure you want to clear all images?')) {
+        await ImageStorage.clearAllImages();
+        allImages = [];
+        selectedIds.clear();
+        showAlert('All images cleared.', 'info');
+        renderTable();
+      }
+    });
+
+    // Bulk Import Execution
+    btnExecuteImport.addEventListener('click', async () => {
+      const text = importTextarea.value.trim();
+      if (!text) {
+        showAlert('Paste at least one image URL.', 'error');
+        return;
+      }
+
+      const lines = text.split(/[\r\n]+/).map(l => l.trim()).filter(Boolean);
+      const items = lines.map(url => ({
+        url,
+        alt: 'Imported Image',
+        pageTitle: 'Manual Bulk Import'
+      }));
+
+      const res = await ImageStorage.addBulkImages(items);
+      allImages = await ImageStorage.getImages();
+      importTextarea.value = '';
+
+      importSummaryCard.classList.remove('hidden');
+      importSummaryCard.textContent = `Successfully imported ${res.added} new image(s). ${res.duplicates} duplicates skipped.`;
+      renderTable();
+      showAlert(`Imported ${res.added} image(s).`, 'success');
+    });
+
+    // Profiles Modal
+    btnMgrAddNewProfile.addEventListener('click', () => openProfileModal(null));
+    btnMgrCloseModal.addEventListener('click', closeProfileModal);
+    btnMgrCancelProfile.addEventListener('click', closeProfileModal);
+
+    btnMgrTestProfile.addEventListener('click', async () => {
+      const token = mgrProfToken.value.trim();
+      const chatId = mgrProfChatId.value.trim();
+      const topicId = mgrProfTopicId.value.trim() || null;
+
+      btnMgrTestProfile.disabled = true;
+      btnMgrTestProfile.textContent = 'Testing...';
+      mgrTestResult.className = 'test-feedback hidden';
+
+      const res = await TelegramService.testConnection(token, chatId, topicId);
+      btnMgrTestProfile.disabled = false;
+      btnMgrTestProfile.textContent = 'Test Connection';
+
+      mgrTestResult.classList.remove('hidden');
+      if (res.success) {
+        mgrTestResult.className = 'test-feedback success';
+        mgrTestResult.textContent = `Connected! Bot: @${res.botUsername || res.botName}`;
+      } else {
+        mgrTestResult.className = 'test-feedback error';
+        mgrTestResult.textContent = `Failed: ${res.error}`;
+      }
+    });
+
+    btnMgrSaveProfile.addEventListener('click', async () => {
+      const data = {
+        name: mgrProfName.value.trim() || 'Untitled Profile',
+        botToken: mgrProfToken.value.trim(),
+        chatId: mgrProfChatId.value.trim(),
+        topicId: mgrProfTopicId.value.trim(),
+        sendMode: mgrProfSendMode.value,
+        delayMs: parseInt(mgrProfDelay.value, 10) || 600,
+        captionFormat: mgrProfFormat.value,
+        silentNotification: mgrProfSilent.checked,
+        sendAsDocument: mgrProfDoc.checked
+      };
+
+      if (editingProfileId) {
+        await ImageStorage.updateProfile(editingProfileId, data);
+      } else {
+        const newP = await ImageStorage.addProfile(data);
+        await ImageStorage.setActiveProfileId(newP.id);
+      }
+
+      await loadData();
+      closeProfileModal();
+      showAlert('Profile saved!', 'success');
+    });
+
+    // Lightbox Modal Close
+    btnMgrCloseLightbox.addEventListener('click', () => mgrLightbox.classList.add('hidden'));
+    mgrLightbox.querySelector('.lightbox-backdrop').addEventListener('click', () => mgrLightbox.classList.add('hidden'));
   }
 
-  btnManagerSendAll.addEventListener('click', async () => {
-    if (isSendingActive) return;
-    const unsent = allLinks.filter(l => l.status === 'pending' || l.status === 'failed');
-    await runBulkSend(unsent, 'Sending All Unsent Links to Telegram...');
-  });
-
-  btnSendSelectedBatch.addEventListener('click', async () => {
-    if (isSendingActive) return;
-    const selected = allLinks.filter(l => selectedIds.has(l.id));
-    await runBulkSend(selected, `Sending ${selected.length} Selected Links...`);
-  });
-
-  btnMgrStopSend.addEventListener('click', () => {
-    btnMgrStopSend.disabled = true;
-    mgrProgressCurrentUrl.textContent = 'Stopping queue...';
-    chrome.runtime.sendMessage({ type: 'STOP_BULK_SEND' });
-  });
-
-  // ─── Export to CSV ───────────────────────────────────────────────────────────
-  btnExportMenu.addEventListener('click', () => {
-    if (allLinks.length === 0) {
-      showAlert('No links to export.', 'info');
+  // ─── Single & Bulk Send Helpers ────────────────────────────────────────────
+  async function sendSingleImage(img) {
+    if (!activeProfile || !activeProfile.botToken || !activeProfile.chatId) {
+      showAlert('Configure your Telegram profile first.', 'error');
       return;
     }
 
-    const headers = ['Title', 'URL', 'Domain', 'Status', 'AddedDate', 'SentDate'];
-    const rows = allLinks.map(l => [
-      `"${(l.title || '').replace(/"/g, '""')}"`,
-      `"${(l.url || '').replace(/"/g, '""')}"`,
-      `"${(l.domain || '').replace(/"/g, '""')}"`,
-      `"${l.status}"`,
-      `"${l.addedAt ? new Date(l.addedAt).toISOString() : ''}"`,
-      `"${l.sentAt ? new Date(l.sentAt).toISOString() : ''}"`
-    ]);
+    showAlert(`Sending ${img.alt || 'image'} to Telegram...`, 'info');
+    const result = await TelegramService.sendSingleImage(activeProfile.botToken, activeProfile.chatId, img, activeProfile);
+    if (result.success) {
+      await ImageStorage.markStatus(img.id, 'sent');
+      allImages = await ImageStorage.getImages();
+      showAlert('Image sent to Telegram!', 'success');
+      renderTable();
+    } else {
+      await ImageStorage.markStatus(img.id, 'failed', result.error);
+      allImages = await ImageStorage.getImages();
+      showAlert(`Send failed: ${result.error}`, 'error');
+      renderTable();
+    }
+  }
 
-    const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `telegram-links-${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    showAlert('Links exported to CSV file!', 'success');
-  });
-
-  // ─── Bulk Import ─────────────────────────────────────────────────────────────
-  btnRunImport.addEventListener('click', async () => {
-    const text = importTextarea.value.trim();
-    if (!text) {
-      showAlert('Please enter or paste at least one URL.', 'error');
+  function startBulkSend(targetIds, title) {
+    if (!activeProfile || !activeProfile.botToken || !activeProfile.chatId) {
+      showAlert('Configure your Telegram profile first.', 'error');
       return;
     }
 
-    btnRunImport.disabled = true;
-    try {
-      const result = await LinkStorage.addBulkUrls(text);
-      importFeedback.classList.remove('hidden');
-      importFeedback.textContent = `✓ Successfully imported ${result.added} new link(s). Skipped ${result.duplicates} duplicate(s).`;
-      importTextarea.value = '';
-      await loadLinks();
-    } catch (err) {
-      showAlert(`Import error: ${err.message}`, 'error');
-    } finally {
-      btnRunImport.disabled = false;
+    chrome.runtime.sendMessage({
+      type: 'START_BULK_SEND',
+      targetIds,
+      title
+    }, (resp) => {
+      if (resp && resp.success) {
+        showAlert('Bulk sending started in background.', 'success');
+      } else {
+        showAlert(resp?.error || 'Could not start bulk send.', 'error');
+      }
+    });
+  }
+
+  // ─── Profiles Grid Rendering ───────────────────────────────────────────────
+  function renderProfilesGrid() {
+    mgrProfilesGrid.innerHTML = '';
+    profiles.forEach(p => {
+      const card = document.createElement('div');
+      const isAct = p.id === activeProfile?.id;
+      card.className = `profile-card ${isAct ? 'active' : ''}`;
+
+      card.innerHTML = `
+        <div class="profile-card-header">
+          <div class="profile-card-title">
+            <span>${escapeHtml(p.name)}</span>
+            ${isAct ? '<span class="active-star-badge">ACTIVE</span>' : ''}
+          </div>
+          ${!isAct ? `<button class="btn btn-secondary btn-sm btn-set-active" data-id="${p.id}">Set Active</button>` : ''}
+        </div>
+
+        <div class="profile-card-details">
+          <div class="profile-detail-row">
+            <span>Chat ID:</span>
+            <strong>${escapeHtml(p.chatId || 'Not set')}</strong>
+          </div>
+          <div class="profile-detail-row">
+            <span>Send Mode:</span>
+            <strong>${p.sendMode === 'album' ? 'Albums (10/msg)' : 'Individual'}</strong>
+          </div>
+          <div class="profile-detail-row">
+            <span>Delay:</span>
+            <strong>${p.delayMs || 600} ms</strong>
+          </div>
+        </div>
+
+        <div class="profile-card-footer">
+          <button class="btn btn-secondary btn-sm btn-edit-profile" data-id="${p.id}">Edit</button>
+          ${profiles.length > 1 ? `<button class="btn btn-danger btn-sm btn-delete-profile" data-id="${p.id}">Delete</button>` : ''}
+        </div>
+      `;
+
+      card.querySelector('.btn-edit-profile').addEventListener('click', () => openProfileModal(p.id));
+
+      const btnSetAct = card.querySelector('.btn-set-active');
+      if (btnSetAct) {
+        btnSetAct.addEventListener('click', async () => {
+          await ImageStorage.setActiveProfileId(p.id);
+          activeProfile = p;
+          renderProfileDropdown();
+          renderProfilesGrid();
+          checkBotStatus();
+          showAlert(`Set "${p.name}" as active profile.`, 'info');
+        });
+      }
+
+      const btnDel = card.querySelector('.btn-delete-profile');
+      if (btnDel) {
+        btnDel.addEventListener('click', async () => {
+          if (confirm(`Delete profile "${p.name}"?`)) {
+            await ImageStorage.deleteProfile(p.id);
+            await loadData();
+          }
+        });
+      }
+
+      mgrProfilesGrid.appendChild(card);
+    });
+  }
+
+  function openProfileModal(profileId) {
+    editingProfileId = profileId;
+    const p = profileId ? profiles.find(item => item.id === profileId) : null;
+
+    mgrModalTitle.textContent = p ? `Edit Profile (${p.name})` : 'New Telegram Profile';
+    mgrProfName.value = p ? p.name : 'New Profile';
+    mgrProfToken.value = p ? p.botToken : '';
+    mgrProfChatId.value = p ? p.chatId : '';
+    mgrProfTopicId.value = p ? (p.topicId || '') : '';
+    mgrProfSendMode.value = p ? (p.sendMode || 'individual') : 'individual';
+    mgrProfDelay.value = p ? (p.delayMs || 600) : 600;
+    mgrProfFormat.value = p ? (p.captionFormat || 'title_and_url') : 'title_and_url';
+    mgrProfSilent.checked = p ? Boolean(p.silentNotification) : false;
+    mgrProfDoc.checked = p ? Boolean(p.sendAsDocument) : false;
+
+    mgrTestResult.className = 'test-feedback hidden';
+    mgrProfileModal.classList.remove('hidden');
+  }
+
+  function closeProfileModal() {
+    mgrProfileModal.classList.add('hidden');
+    editingProfileId = null;
+  }
+
+  // ─── Lightbox ──────────────────────────────────────────────────────────────
+  function openLightbox(img) {
+    mgrLightboxImg.src = img.url;
+    mgrLightboxDims.textContent = (img.width && img.height) ? `${img.width} × ${img.height} px` : (img.format || '');
+    mgrLightboxTitle.textContent = img.alt || img.url;
+    mgrLightbox.classList.remove('hidden');
+  }
+
+  // ─── Alert ─────────────────────────────────────────────────────────────────
+  let alertTimer = null;
+  function showAlert(msg, type = 'info') {
+    if (alertTimer) clearTimeout(alertTimer);
+    managerAlert.className = `alert-banner ${type}`;
+    managerAlert.textContent = msg;
+    managerAlert.classList.remove('hidden');
+
+    alertTimer = setTimeout(() => {
+      managerAlert.classList.add('hidden');
+    }, 4000);
+  }
+
+  function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // Auto-sync updates from storage or background
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg.type === 'BULK_SEND_FINISHED') {
+      loadData();
     }
   });
-
-  // Run initialization
-  const originalInit = init;
-  init = async () => {
-    await originalInit();
-    await checkBackgroundStatus();
-  };
-  await init();
 });

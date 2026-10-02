@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Bulk Link Sender</title>
+  <title>Bulk Image Sender</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
@@ -13,8 +13,8 @@
       <div class="header-branding">
         <img src="../icons/icon-48.png" alt="Logo" class="app-logo">
         <div>
-          <h1 class="app-title">Bulk Link Sender</h1>
-          <p class="app-subtitle" id="unsentBadgeText">0 unsent links</p>
+          <h1 class="app-title">Bulk Image Sender</h1>
+          <p class="app-subtitle" id="unsentBadgeText">0 images found</p>
         </div>
       </div>
       <div class="header-actions">
@@ -25,7 +25,7 @@
             <line x1="10" y1="14" x2="21" y2="3"></line>
           </svg>
         </button>
-        <button id="btnToggleManualAdd" class="icon-btn" title="Add Link Manually">
+        <button id="btnToggleManualAdd" class="icon-btn" title="Add Image URL Manually">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <line x1="12" y1="5" x2="12" y2="19"></line>
             <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -40,47 +40,44 @@
       </div>
     </header>
 
-    <!-- Notification Alert Banner (Dynamic) -->
+    <!-- Notification Alert Banner -->
     <div id="alertBanner" class="alert-banner hidden"></div>
 
-    <!-- Active Tab Grab Card -->
+    <!-- Active Tab Scan Card -->
     <section class="grab-tab-card">
       <div class="grab-tab-info">
         <span class="grab-tab-tag">ACTIVE TAB</span>
         <h2 id="activeTabTitle" class="grab-tab-title">Loading active tab...</h2>
         <p id="activeTabUrl" class="grab-tab-url"></p>
       </div>
-      <button id="btnGrabCurrentTab" class="btn btn-primary btn-grab">
+      <button id="btnScanTab" class="btn btn-primary btn-grab" title="Scan images on current page">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
-          <polyline points="17 21 17 13 7 13 7 21"></polyline>
-          <polyline points="7 3 7 8 15 8"></polyline>
+          <polyline points="23 4 23 10 17 10"></polyline>
+          <polyline points="1 20 1 14 7 14"></polyline>
+          <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
         </svg>
-        <span id="grabBtnLabel">Grab Tab</span>
+        <span id="scanBtnLabel">Scan Tab</span>
       </button>
     </section>
 
     <!-- Manual Add Drawer (Hidden by default) -->
     <section id="manualAddDrawer" class="manual-add-drawer hidden">
       <div class="drawer-header">
-        <h3>Add Links Manually</h3>
+        <h3>Add Image URLs Manually</h3>
         <button id="btnCloseManualAdd" class="icon-btn-sm" title="Close">&times;</button>
       </div>
       <div class="input-group">
-        <input type="text" id="manualInputTitle" placeholder="Title (optional)" class="form-input">
-      </div>
-      <div class="input-group">
-        <textarea id="manualInputUrls" rows="2" placeholder="Paste URL(s) - one per line for bulk" class="form-input form-textarea"></textarea>
+        <textarea id="manualInputUrls" rows="3" placeholder="Paste Image URL(s) - one per line" class="form-input form-textarea"></textarea>
       </div>
       <div class="drawer-actions">
-        <button id="btnAddManualLink" class="btn btn-primary btn-sm">Save to List</button>
+        <button id="btnAddManualLink" class="btn btn-primary btn-sm">Add to Queue</button>
       </div>
     </section>
 
     <!-- Settings / Profiles Drawer (Hidden by default) -->
     <section id="settingsDrawer" class="settings-drawer hidden">
       <div class="drawer-header">
-        <h3>Telegram Profiles</h3>
+        <h3>Telegram Profiles &amp; Settings</h3>
         <button id="btnCloseSettings" class="icon-btn-sm" title="Close">&times;</button>
       </div>
 
@@ -92,7 +89,7 @@
         <button id="btnAddProfile" class="btn btn-secondary btn-sm btn-block-sm">+ Add New Profile</button>
       </div>
 
-      <!-- Profile Edit Form (shown when editing/adding) -->
+      <!-- Profile Edit Form -->
       <div id="profileEditForm" class="profile-edit-form hidden">
         <div class="profile-edit-header">
           <strong id="profileEditTitle">Edit Profile</strong>
@@ -102,7 +99,7 @@
         <div class="settings-form">
           <div class="form-field">
             <label for="editProfileName">Profile Name</label>
-            <input type="text" id="editProfileName" placeholder='e.g. "Personal", "Work Group"' class="form-input">
+            <input type="text" id="editProfileName" placeholder='e.g. "My Channel", "Personal Bot"' class="form-input">
           </div>
 
           <div class="form-field">
@@ -128,26 +125,43 @@
 
           <div class="form-row">
             <div class="form-field">
-              <label for="editDelay">Delay Between Bubbles</label>
-              <div class="input-with-unit">
-                <input type="number" id="editDelay" min="200" max="5000" step="100" value="500" class="form-input">
-                <span class="unit-text">ms</span>
-              </div>
+              <label for="editSendMode">Send Mode</label>
+              <select id="editSendMode" class="form-select">
+                <option value="individual">Individual Photos (Separate Bubbles)</option>
+                <option value="album">Photo Albums (Up to 10 per Bubble)</option>
+              </select>
             </div>
 
             <div class="form-field">
-              <label for="editFormat">Message Format</label>
-              <select id="editFormat" class="form-select">
-                <option value="url_only">URL Only (Cleanest)</option>
-                <option value="title_and_url">Title + URL</option>
-              </select>
+              <label for="editDelay">Delay Between Messages</label>
+              <div class="input-with-unit">
+                <input type="number" id="editDelay" min="200" max="5000" step="100" value="600" class="form-input">
+                <span class="unit-text">ms</span>
+              </div>
             </div>
+          </div>
+
+          <div class="form-field">
+            <label for="editFormat">Caption Format</label>
+            <select id="editFormat" class="form-select">
+              <option value="title_and_url">Title / Alt + Image Dimensions + URL</option>
+              <option value="title_only">Title / Alt + Dimensions Only</option>
+              <option value="url_only">Image URL Only</option>
+              <option value="none">No Caption (Clean Image)</option>
+            </select>
           </div>
 
           <div class="form-field-checkbox">
             <label class="checkbox-label">
-              <input type="checkbox" id="editDisablePreview">
-              <span>Disable Web Link Previews</span>
+              <input type="checkbox" id="editSilentNotification">
+              <span>Silent Notifications (Send without sound)</span>
+            </label>
+          </div>
+
+          <div class="form-field-checkbox">
+            <label class="checkbox-label">
+              <input type="checkbox" id="editSendAsDocument">
+              <span>Send as Document (Uncompressed original file)</span>
             </label>
           </div>
 
@@ -164,10 +178,46 @@
       </div>
     </section>
 
+    <!-- Slider & Filter Controls -->
+    <section class="filter-controls-card">
+      <div class="filter-header">
+        <span class="filter-title-label">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
+          </svg>
+          SIZE SLIDERS
+        </span>
+        <div class="preset-badges">
+          <button class="preset-btn" data-preset="all">All</button>
+          <button class="preset-btn" data-preset="icons-excluded">&gt;100px</button>
+          <button class="preset-btn" data-preset="medium">&gt;400px</button>
+          <button class="preset-btn" data-preset="hd">&gt;1080px (HD)</button>
+          <button class="preset-btn text-muted" id="btnResetSliders">Reset</button>
+        </div>
+      </div>
+
+      <!-- Width Slider -->
+      <div class="slider-row">
+        <div class="slider-label-row">
+          <label for="widthSlider" class="slider-label">Min Width</label>
+          <span id="widthValueBadge" class="slider-value-badge">&ge; 0 px</span>
+        </div>
+        <input type="range" id="widthSlider" class="range-slider" min="0" max="2500" step="25" value="0">
+      </div>
+
+      <!-- Height Slider -->
+      <div class="slider-row">
+        <div class="slider-label-row">
+          <label for="heightSlider" class="slider-label">Min Height</label>
+          <span id="heightValueBadge" class="slider-value-badge">&ge; 0 px</span>
+        </div>
+        <input type="range" id="heightSlider" class="range-slider" min="0" max="2500" step="25" value="0">
+      </div>
+    </section>
+
     <!-- Toolbar & Action Bar -->
     <div class="app-toolbar">
       <div class="toolbar-top">
-        <!-- Profile Selector Row -->
         <div class="profile-selector-row">
           <label class="profile-selector-label" for="activeProfileSelect">Send via:</label>
           <select id="activeProfileSelect" class="profile-select-dropdown">
@@ -178,7 +228,7 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
             <path d="M21.6 3.4a1.8 1.8 0 0 0-1.9-.3L2.8 10.4c-.9.4-1 1.6-.2 2.1l4.8 2.5 1.9 5.8c.2.6.9 1 1.5.8.5-.1.8-.4 1-.8l2.6-3.2 4.9 3.6c.7.5 1.7.2 2-.6l3.5-15.6c.2-.8-.2-1.4-.7-1.6z"/>
           </svg>
-          <span id="sendAllBtnText">Send All Unsent to Telegram (0)</span>
+          <span id="sendAllBtnText">Send Selected to Telegram (0)</span>
         </button>
       </div>
 
@@ -189,12 +239,28 @@
           <button class="filter-tab" data-filter="sent">Sent (<span id="countSent">0</span>)</button>
         </div>
         <div class="search-box">
-          <input type="text" id="searchInput" placeholder="Search saved links..." class="search-input">
+          <input type="text" id="searchInput" placeholder="Search alt / format..." class="search-input">
         </div>
       </div>
     </div>
 
-    <!-- Bulk Selection Bar (Shows when items selected) -->
+    <!-- Quick Selection & Counter Bar -->
+    <div class="selection-summary-bar">
+      <div class="selection-summary-info">
+        <label class="select-all-label">
+          <input type="checkbox" id="selectAllCheckbox" title="Select / Deselect all visible">
+          <span>Select All Visible</span>
+        </label>
+        <span class="showing-count" id="showingCountText">0 / 0 images</span>
+      </div>
+      <div class="selection-summary-actions">
+        <button id="btnSelectAllFiltered" class="btn-link-action">Select Filtered</button>
+        <span class="dot-separator">•</span>
+        <button id="btnDeselectAll" class="btn-link-action text-muted">Clear</button>
+      </div>
+    </div>
+
+    <!-- Bulk Selection Bar (Shows floating buttons when selected) -->
     <div id="selectionBar" class="selection-bar hidden">
       <div class="selection-info">
         <span id="selectedCountText">0 selected</span>
@@ -215,43 +281,31 @@
         <div class="progress-track">
           <div id="progressBarFill" class="progress-fill" style="width: 0%;"></div>
         </div>
-        <p id="progressCurrentUrl" class="progress-current-url">Sending https://...</p>
+        <p id="progressCurrentUrl" class="progress-current-url">Sending image...</p>
         <div class="progress-actions">
           <button id="btnCancelSend" class="btn btn-secondary btn-sm">Stop Sending</button>
         </div>
       </div>
     </div>
 
-    <!-- Links Table Area -->
-    <main class="table-container">
-      <table class="links-table">
-        <thead>
-          <tr>
-            <th class="col-checkbox">
-              <input type="checkbox" id="selectAllCheckbox" title="Select All">
-            </th>
-            <th class="col-details">Link &amp; Title</th>
-            <th class="col-status">Status</th>
-            <th class="col-actions">Actions</th>
-          </tr>
-        </thead>
-        <tbody id="linksTableBody">
-          <!-- Dynamically populated rows -->
-        </tbody>
-      </table>
+    <!-- Image Gallery Grid Main Area -->
+    <main class="gallery-container">
+      <div id="imageGrid" class="image-grid">
+        <!-- Dynamically populated image cards -->
+      </div>
 
       <!-- Empty State -->
       <div id="emptyState" class="empty-state hidden">
-        <div class="empty-icon">🔗</div>
-        <h3>No saved links yet</h3>
-        <p>Click <strong>"Grab Tab"</strong> above or right-click any link on a webpage to add it to your queue.</p>
+        <div class="empty-icon">🖼️</div>
+        <h3>No images detected yet</h3>
+        <p>Click <strong>"Scan Tab"</strong> above to extract images from the active webpage, or paste URLs manually.</p>
       </div>
 
       <!-- Filter Empty State -->
       <div id="noMatchState" class="empty-state hidden">
         <div class="empty-icon">🔍</div>
-        <h3>No matching links</h3>
-        <p>Try searching for a different keyword or switch filter tab.</p>
+        <h3>No matching images</h3>
+        <p>Try lowering the <strong>Width / Height sliders</strong> or clearing your search filter.</p>
       </div>
     </main>
 
@@ -266,6 +320,19 @@
         <button id="btnClearAll" class="footer-btn text-danger">Clear All</button>
       </div>
     </footer>
+  </div>
+
+  <!-- Image Lightbox Modal for Zoom/Preview -->
+  <div id="lightboxModal" class="lightbox-modal hidden">
+    <div class="lightbox-backdrop"></div>
+    <div class="lightbox-content">
+      <button id="btnCloseLightbox" class="lightbox-close">&times;</button>
+      <img id="lightboxImg" src="" alt="Preview">
+      <div class="lightbox-info">
+        <span id="lightboxDims">1920 × 1080</span>
+        <span id="lightboxTitle">Image title</span>
+      </div>
+    </div>
   </div>
 
   <!-- Scripts -->

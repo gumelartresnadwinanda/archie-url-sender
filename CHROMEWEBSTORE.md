@@ -1,60 +1,19 @@
-# Chrome Web Store Listing: Bulk Link Sender to Telegram
+# Chrome Web Store Metadata for Bulk Image Sender
 
-**Last Updated:** 2026-09-16  
-**Extension Name:** Bulk Link Sender to Telegram  
-**Current Version:** 1.0.0  
+## Extension Name
+Bulk Image Sender to Telegram
 
----
+## Summary (Max 132 chars)
+Extract images from web pages, filter with interactive size sliders, and dispatch selected photos directly to Telegram.
 
-## 1. Store Listing Metadata
+## Detailed Description
+Bulk Image Sender to Telegram is a browser tool that scans any webpage for images, provides interactive sliders to filter images by width and height in real time, and sends your selected photos straight to Telegram chats, channels, or supergroup forum topics.
 
-### Short Description (max 132 chars)
-Grab active tab URLs, organize links in a table, and send them to Telegram individually or in bulk per message bubble.
-
-### Detailed Description
-Save and organize web links as you browse, then send them directly to your Telegram chat, group, or channel—each link delivered as its own individual chat bubble.
-
-Whether you are collecting research articles, Instagram profiles, Google Docs, or shopping links, Bulk Link Sender makes link management effortless.
-
-**Key Features:**
-• **1-Click Tab Capture:** Instantly grab and save the URL and title of your active tab.
-• **Per-Bubble Delivery:** Every link is dispatched as an individual Telegram chat bubble for clean reading and easy forwarding.
-• **Interactive Link Table:** Search, filter (All / Unsent / Sent), sort, and manage all your saved URLs with live status badges.
-• **Single & Bulk Sending:** Send links one-by-one or blast all unsent links sequentially with a rate-limit safe queue.
-• **Right-Click Context Menu:** Right-click any link or page to immediately add it to your Telegram queue without leaving your workflow.
-• **Full-Screen Dashboard:** Manage large lists of URLs, paste bulk batches, and export links to CSV.
-• **Privacy-First:** Your links, bot tokens, and chat IDs stay in your browser's local storage. No tracking, no third-party servers.
-
----
-
-## 2. Permissions Justification
-
-| Permission | Justification |
-| :--- | :--- |
-| `storage` | Required to store saved URLs, queue status (pending/sent), and user preferences (Telegram Bot Token and Chat ID) locally on your device. |
-| `tabs` | Required to read the URL and title of the active tab when the user clicks "Grab Tab" or triggers the grab shortcut. |
-| `activeTab` | Grants temporary access to the current page to retrieve its web address and page title upon user interaction. |
-| `contextMenus` | Allows users to right-click links, selections, or pages to quickly add URLs directly into the Telegram queue. |
-| `notifications` | Displays brief desktop confirmations when links are saved via context menus or keyboard shortcuts. |
-| `host_permissions` (`https://api.telegram.org/*`) | Required to communicate directly with the official Telegram Bot API to deliver link messages to the user's configured chat. |
-
----
-
-## 3. Privacy & Data Handling Disclosure
-
-- **Does this extension collect personal data?** No.
-- **Does this extension sell or transfer user data?** No.
-- **Where is data stored?** All URLs, titles, and Telegram configuration tokens are stored strictly within the browser's isolated `chrome.storage.local`.
-- **External Network Requests:** The extension only connects to `https://api.telegram.org` to transmit the messages explicitly triggered by the user to their own Telegram bot.
-
----
-
-## 4. Version History
-
-### Version 1.0.0 (2026-09-16)
-- Initial release.
-- 1-click active tab capture with duplicate detection.
-- Per-bubble Telegram Bot sending with customizable rate-limit pacing.
-- Interactive table with search, filter tabs, single-send buttons, and bulk operations.
-- Full-screen dashboard and CSV export.
-- Context menu support and keyboard shortcut (`Alt+Shift+S`).
+### Key Features:
+- **Instant Page Scan:** Detects images from img elements, srcset attributes, picture sources, CSS background images, and linked full-resolution photos.
+- **Interactive Dimension Sliders:** Drag the Min Width and Min Height sliders to dynamically isolate high-resolution wallpapers, graphics, and photos from small icons or tracking pixels.
+- **Quick Preset Buttons:** Jump to All, >100px, >400px, or >1080px (HD) with a single tap.
+- **Visual Thumbnail Gallery:** Crisp previews with resolution badges (e.g., 1920x1080), image formats, and lightbox zoom.
+- **Telegram Bot Dispatching:** Send individual photos or batch up to 10 photos per Telegram media album bubble.
+- **Multi-Profile Support:** Manage separate bots, personal chats, public channels, and topic IDs.
+- **100% Private & Local:** Runs completely on your device with no external tracking.

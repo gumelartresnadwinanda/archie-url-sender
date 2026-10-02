@@ -1,50 +1,83 @@
 /**
- * Bulk Link Sender - Popup Controller
- * Handles active tab capture, link table rendering, per-bubble Telegram sending,
- * and multi-profile Telegram destination management.
+ * Bulk Image Sender - Popup Script
+ * Handles live DOM image scanning, interactive dimension sliders, image gallery rendering,
+ * selection management, profile switching, and Telegram dispatching.
  */
 
 document.addEventListener('DOMContentLoaded', async () => {
-  // Application State
-  let allLinks = [];
-  let currentFilter = 'all';
+  // ─── State ─────────────────────────────────────────────────────────────────
+  let allImages = [];
+  let selectedImageIds = new Set();
+  let currentFilter = 'all'; // 'all' | 'pending' | 'sent'
   let searchQuery = '';
-  let selectedIds = new Set();
-  let currentActiveTab = null;
-  let isSendingActive = false;
-  let abortSendController = false;
+  let minWidth = 0;
+  let minHeight = 0;
+  let activeTab = null;
+  let activeProfile = null;
+  let profiles = [];
+  let editingProfileId = null;
 
-  // Profile editing state
-  let editingProfileId = null; // null = adding new, string = editing existing
-
-  // DOM Elements
-  const unsentBadgeText = document.getElementById('unsentBadgeText');
+  // ─── DOM References ────────────────────────────────────────────────────────
   const activeTabTitle = document.getElementById('activeTabTitle');
   const activeTabUrl = document.getElementById('activeTabUrl');
-  const btnGrabCurrentTab = document.getElementById('btnGrabCurrentTab');
-  const grabBtnLabel = document.getElementById('grabBtnLabel');
+  const btnScanTab = document.getElementById('btnScanTab');
+  const scanBtnLabel = document.getElementById('scanBtnLabel');
+  const unsentBadgeText = document.getElementById('unsentBadgeText');
   const alertBanner = document.getElementById('alertBanner');
 
-  // Drawers
-  const btnToggleSettings = document.getElementById('btnToggleSettings');
-  const btnCloseSettings = document.getElementById('btnCloseSettings');
-  const settingsDrawer = document.getElementById('settingsDrawer');
-  const btnToggleManualAdd = document.getElementById('btnToggleManualAdd');
-  const btnCloseManualAdd = document.getElementById('btnCloseManualAdd');
-  const manualAddDrawer = document.getElementById('manualAddDrawer');
+  // Sliders & Filter Bar
+  const widthSlider = document.getElementById('widthSlider');
+  const heightSlider = document.getElementById('heightSlider');
+  const widthValueBadge = document.getElementById('widthValueBadge');
+  const heightValueBadge = document.getElementById('heightValueBadge');
+  const btnResetSliders = document.getElementById('btnResetSliders');
+  const presetButtons = document.querySelectorAll('.preset-btn[data-preset]');
+  const showingCountText = document.getElementById('showingCountText');
+
+  // Selection & Toolbar
+  const selectAllCheckbox = document.getElementById('selectAllCheckbox');
+  const btnSelectAllFiltered = document.getElementById('btnSelectAllFiltered');
+  const btnDeselectAll = document.getElementById('btnDeselectAll');
+  const activeProfileSelect = document.getElementById('activeProfileSelect');
+  const btnSendAllUnsent = document.getElementById('btnSendAllUnsent');
+  const sendAllBtnText = document.getElementById('sendAllBtnText');
+  const filterTabs = document.querySelectorAll('.filter-tab');
+  const searchInput = document.getElementById('searchInput');
+
+  // Floating Selection Bar
+  const selectionBar = document.getElementById('selectionBar');
+  const selectedCountText = document.getElementById('selectedCountText');
+  const btnSendSelected = document.getElementById('btnSendSelected');
+  const btnDeleteSelected = document.getElementById('btnDeleteSelected');
+
+  // Gallery Area
+  const imageGrid = document.getElementById('imageGrid');
+  const emptyState = document.getElementById('emptyState');
+  const noMatchState = document.getElementById('noMatchState');
+  const totalCounter = document.getElementById('totalCounter');
+  const countAll = document.getElementById('countAll');
+  const countPending = document.getElementById('countPending');
+  const countSent = document.getElementById('countSent');
+
+  // Footer Actions
+  const btnClearSent = document.getElementById('btnClearSent');
+  const btnClearAll = document.getElementById('btnClearAll');
   const btnOpenManager = document.getElementById('btnOpenManager');
 
-  // Manual Add Form
-  const manualInputTitle = document.getElementById('manualInputTitle');
+  // Manual Add Drawer
+  const btnToggleManualAdd = document.getElementById('btnToggleManualAdd');
+  const manualAddDrawer = document.getElementById('manualAddDrawer');
+  const btnCloseManualAdd = document.getElementById('btnCloseManualAdd');
   const manualInputUrls = document.getElementById('manualInputUrls');
   const btnAddManualLink = document.getElementById('btnAddManualLink');
 
-  // Profile List Section
+  // Settings / Profiles Drawer
+  const btnToggleSettings = document.getElementById('btnToggleSettings');
+  const settingsDrawer = document.getElementById('settingsDrawer');
+  const btnCloseSettings = document.getElementById('btnCloseSettings');
   const profileListSection = document.getElementById('profileListSection');
   const profileListContainer = document.getElementById('profileListContainer');
   const btnAddProfile = document.getElementById('btnAddProfile');
-
-  // Profile Edit Form
   const profileEditForm = document.getElementById('profileEditForm');
   const profileEditTitle = document.getElementById('profileEditTitle');
   const btnCancelProfileEdit = document.getElementById('btnCancelProfileEdit');
@@ -53,37 +86,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   const btnToggleEditTokenVisibility = document.getElementById('btnToggleEditTokenVisibility');
   const editChatId = document.getElementById('editChatId');
   const editTopicId = document.getElementById('editTopicId');
+  const editSendMode = document.getElementById('editSendMode');
   const editDelay = document.getElementById('editDelay');
   const editFormat = document.getElementById('editFormat');
-  const editDisablePreview = document.getElementById('editDisablePreview');
+  const editSilentNotification = document.getElementById('editSilentNotification');
+  const editSendAsDocument = document.getElementById('editSendAsDocument');
   const btnTestProfileConnection = document.getElementById('btnTestProfileConnection');
   const testProfileSpinner = document.getElementById('testProfileSpinner');
-  const profileTestResult = document.getElementById('profileTestResult');
   const btnSaveProfileEdit = document.getElementById('btnSaveProfileEdit');
-
-  // Profile Selector Dropdown (in toolbar)
-  const activeProfileSelect = document.getElementById('activeProfileSelect');
-
-  // Toolbar & Filters
-  const btnSendAllUnsent = document.getElementById('btnSendAllUnsent');
-  const sendAllBtnText = document.getElementById('sendAllBtnText');
-  const filterTabs = document.querySelectorAll('.filter-tab');
-  const searchInput = document.getElementById('searchInput');
-  const countAll = document.getElementById('countAll');
-  const countPending = document.getElementById('countPending');
-  const countSent = document.getElementById('countSent');
-
-  // Selection Bar
-  const selectionBar = document.getElementById('selectionBar');
-  const selectedCountText = document.getElementById('selectedCountText');
-  const btnSendSelected = document.getElementById('btnSendSelected');
-  const btnDeleteSelected = document.getElementById('btnDeleteSelected');
-
-  // Table
-  const linksTableBody = document.getElementById('linksTableBody');
-  const selectAllCheckbox = document.getElementById('selectAllCheckbox');
-  const emptyState = document.getElementById('emptyState');
-  const noMatchState = document.getElementById('noMatchState');
+  const profileTestResult = document.getElementById('profileTestResult');
 
   // Progress Overlay
   const progressOverlay = document.getElementById('progressOverlay');
@@ -93,808 +104,712 @@ document.addEventListener('DOMContentLoaded', async () => {
   const progressCurrentUrl = document.getElementById('progressCurrentUrl');
   const btnCancelSend = document.getElementById('btnCancelSend');
 
-  // Footer
-  const totalCounter = document.getElementById('totalCounter');
-  const btnClearSent = document.getElementById('btnClearSent');
-  const btnClearAll = document.getElementById('btnClearAll');
+  // Lightbox Modal
+  const lightboxModal = document.getElementById('lightboxModal');
+  const lightboxImg = document.getElementById('lightboxImg');
+  const lightboxDims = document.getElementById('lightboxDims');
+  const lightboxTitle = document.getElementById('lightboxTitle');
+  const btnCloseLightbox = document.getElementById('btnCloseLightbox');
 
-  // --- Banner & Notification Helper ---
-  let bannerTimer = null;
-  function showBanner(message, type = 'info', durationMs = 3500) {
-    if (bannerTimer) clearTimeout(bannerTimer);
-    alertBanner.textContent = message;
-    alertBanner.className = `alert-banner ${type}`;
-    alertBanner.classList.remove('hidden');
+  // ─── Initialization ────────────────────────────────────────────────────────
+  await init();
 
-    if (durationMs > 0) {
-      bannerTimer = setTimeout(() => {
-        alertBanner.classList.add('hidden');
-      }, durationMs);
-    }
-  }
-
-  function hideBanner() {
-    if (bannerTimer) clearTimeout(bannerTimer);
-    alertBanner.classList.add('hidden');
-  }
-
-  // --- Initial Data Load ---
   async function init() {
+    // 1. Load active tab info
+    await loadActiveTabInfo();
+
+    // 2. Load Profiles & Active Profile
     await loadProfiles();
-    await fetchActiveTab();
-    await loadLinks();
-  }
 
-  // ─── Profile Management ─────────────────────────────────────────────────────
+    // 3. Load saved slider preferences
+    const sliderPrefs = await ImageStorage.getSliderPrefs();
+    minWidth = sliderPrefs.minWidth || 0;
+    minHeight = sliderPrefs.minHeight || 0;
+    widthSlider.value = minWidth;
+    heightSlider.value = minHeight;
+    updateSliderBadges();
 
-  async function loadProfiles() {
-    const [profiles, activeId] = await Promise.all([
-      LinkStorage.getProfiles(),
-      LinkStorage.getActiveProfileId()
-    ]);
+    // 4. Load stored images
+    allImages = await ImageStorage.getImages();
 
-    // Render the profile selector dropdown
-    activeProfileSelect.textContent = '';
-    profiles.forEach(profile => {
-      const opt = document.createElement('option');
-      opt.value = profile.id;
-      opt.textContent = profile.name + (profile.chatId ? ` (${profile.chatId})` : '');
-      if (profile.id === activeId) opt.selected = true;
-      activeProfileSelect.appendChild(opt);
-    });
-
-    // Render profile list in the settings drawer
-    renderProfileList(profiles, activeId);
-  }
-
-  function renderProfileList(profiles, activeId) {
-    profileListContainer.textContent = '';
-
-    profiles.forEach(profile => {
-      const item = document.createElement('div');
-      item.className = 'profile-list-item' + (profile.id === activeId ? ' active' : '');
-      item.dataset.id = profile.id;
-
-      const info = document.createElement('div');
-      info.className = 'profile-item-info';
-
-      const nameLine = document.createElement('div');
-      nameLine.className = 'profile-item-name';
-      nameLine.textContent = profile.name;
-
-      const detailLine = document.createElement('div');
-      detailLine.className = 'profile-item-detail';
-      if (profile.chatId) {
-        detailLine.textContent = profile.chatId + (profile.topicId ? ` · Topic ${profile.topicId}` : '');
-      } else {
-        detailLine.textContent = 'Not configured';
-      }
-
-      info.appendChild(nameLine);
-      info.appendChild(detailLine);
-
-      const actions = document.createElement('div');
-      actions.className = 'profile-item-actions';
-
-      const editBtn = document.createElement('button');
-      editBtn.className = 'profile-action-btn';
-      editBtn.title = 'Edit profile';
-      editBtn.dataset.action = 'edit';
-      editBtn.dataset.id = profile.id;
-      editBtn.textContent = '✏️';
-
-      actions.appendChild(editBtn);
-
-      if (profiles.length > 1) {
-        const deleteBtn = document.createElement('button');
-        deleteBtn.className = 'profile-action-btn profile-delete-btn';
-        deleteBtn.title = 'Delete profile';
-        deleteBtn.dataset.action = 'delete';
-        deleteBtn.dataset.id = profile.id;
-        deleteBtn.textContent = '🗑';
-        actions.appendChild(deleteBtn);
-      }
-
-      item.appendChild(info);
-      item.appendChild(actions);
-      profileListContainer.appendChild(item);
-    });
-  }
-
-  // Profile list click events (edit / delete)
-  profileListContainer.addEventListener('click', async (e) => {
-    const btn = e.target.closest('button[data-action]');
-    if (!btn) return;
-
-    const id = btn.dataset.id;
-    const action = btn.dataset.action;
-
-    if (action === 'edit') {
-      await openProfileEditForm(id);
-    } else if (action === 'delete') {
-      const profiles = await LinkStorage.getProfiles();
-      const profile = profiles.find(p => p.id === id);
-      if (!profile) return;
-      if (!confirm(`Delete profile "${profile.name}"?`)) return;
-      try {
-        await LinkStorage.deleteProfile(id);
-        await loadProfiles();
-        showBanner(`Profile "${profile.name}" deleted.`, 'info');
-      } catch (err) {
-        showBanner(err.message, 'error');
-      }
-    }
-  });
-
-  // Active profile dropdown change
-  activeProfileSelect.addEventListener('change', async () => {
-    const selectedId = activeProfileSelect.value;
-    await LinkStorage.setActiveProfileId(selectedId);
-    await loadProfiles();
-  });
-
-  // Add New Profile button
-  btnAddProfile.addEventListener('click', () => {
-    openNewProfileForm();
-  });
-
-  function openNewProfileForm() {
-    editingProfileId = null;
-    profileEditTitle.textContent = 'New Profile';
-    editProfileName.value = '';
-    editBotToken.value = '';
-    editBotToken.type = 'password';
-    btnToggleEditTokenVisibility.textContent = '👁️';
-    editChatId.value = '';
-    editTopicId.value = '';
-    editDelay.value = 500;
-    editFormat.value = 'url_only';
-    editDisablePreview.checked = false;
-    profileTestResult.className = 'test-result hidden';
-    profileTestResult.textContent = '';
-
-    profileListSection.classList.add('hidden');
-    profileEditForm.classList.remove('hidden');
-  }
-
-  async function openProfileEditForm(id) {
-    const profiles = await LinkStorage.getProfiles();
-    const profile = profiles.find(p => p.id === id);
-    if (!profile) return;
-
-    editingProfileId = id;
-    profileEditTitle.textContent = 'Edit Profile';
-    editProfileName.value = profile.name || '';
-    editBotToken.value = profile.botToken || '';
-    editBotToken.type = 'password';
-    btnToggleEditTokenVisibility.textContent = '👁️';
-    editChatId.value = profile.chatId || '';
-    editTopicId.value = profile.topicId || '';
-    editDelay.value = profile.delayMs || 500;
-    editFormat.value = profile.messageFormat || 'url_only';
-    editDisablePreview.checked = Boolean(profile.disablePreview);
-    profileTestResult.className = 'test-result hidden';
-    profileTestResult.textContent = '';
-
-    profileListSection.classList.add('hidden');
-    profileEditForm.classList.remove('hidden');
-  }
-
-  btnCancelProfileEdit.addEventListener('click', () => {
-    profileEditForm.classList.add('hidden');
-    profileListSection.classList.remove('hidden');
-  });
-
-  btnToggleEditTokenVisibility.addEventListener('click', () => {
-    if (editBotToken.type === 'password') {
-      editBotToken.type = 'text';
-      btnToggleEditTokenVisibility.textContent = '🔒';
+    // 5. If no images yet and on valid web tab, auto-trigger scan
+    if (allImages.length === 0 && activeTab?.url && /^https?:\/\//i.test(activeTab.url)) {
+      await performTabScan();
     } else {
-      editBotToken.type = 'password';
-      btnToggleEditTokenVisibility.textContent = '👁️';
+      render();
     }
-  });
 
-  btnTestProfileConnection.addEventListener('click', async () => {
-    const token = editBotToken.value.trim();
-    const chatId = editChatId.value.trim();
-    const topicId = editTopicId.value.trim();
+    // 6. Check if background send is active
+    checkBackgroundSendStatus();
+  }
 
-    profileTestResult.className = 'test-result';
-    profileTestResult.classList.remove('hidden');
-    profileTestResult.textContent = 'Testing connection...';
-    testProfileSpinner.classList.remove('hidden');
-    btnTestProfileConnection.disabled = true;
-
+  // ─── Active Tab Loading ────────────────────────────────────────────────────
+  async function loadActiveTabInfo() {
     try {
-      const result = await TelegramService.testConnection(token, chatId, topicId);
-      if (result.success) {
-        profileTestResult.className = 'test-result success';
-        profileTestResult.textContent = `✓ Connected! Bot @${result.botUsername} sent ping${topicId ? ' (Topic ' + topicId + ')' : ''}.`;
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      activeTab = tab || null;
+      if (tab) {
+        activeTabTitle.textContent = tab.title || 'Untitled Tab';
+        activeTabTitle.title = tab.title || '';
+        activeTabUrl.textContent = tab.url || '';
+        activeTabUrl.title = tab.url || '';
       } else {
-        profileTestResult.className = 'test-result error';
-        profileTestResult.textContent = `✕ Failed: ${result.error}`;
+        activeTabTitle.textContent = 'No active tab found';
+        activeTabUrl.textContent = '';
       }
     } catch (err) {
-      profileTestResult.className = 'test-result error';
-      profileTestResult.textContent = `✕ Error: ${err.message || err}`;
-    } finally {
-      testProfileSpinner.classList.add('hidden');
-      btnTestProfileConnection.disabled = false;
+      activeTabTitle.textContent = 'Active tab unavailable';
+      activeTabUrl.textContent = '';
     }
-  });
+  }
 
-  btnSaveProfileEdit.addEventListener('click', async () => {
-    const name = editProfileName.value.trim();
-    if (!name) {
-      showBanner('Profile name is required.', 'error');
+  // ─── Page Scan Execution ───────────────────────────────────────────────────
+  async function performTabScan() {
+    if (!activeTab || !activeTab.id || !/^https?:\/\//i.test(activeTab.url)) {
+      showAlert('Cannot scan on this special browser page.', 'error');
       return;
     }
 
-    const data = {
-      name,
-      botToken: editBotToken.value.trim(),
-      chatId: editChatId.value.trim(),
-      topicId: editTopicId.value.trim(),
-      delayMs: parseInt(editDelay.value, 10) || 500,
-      messageFormat: editFormat.value,
-      disablePreview: editDisablePreview.checked
-    };
+    scanBtnLabel.textContent = 'Scanning...';
+    btnScanTab.disabled = true;
 
     try {
-      if (editingProfileId) {
-        await LinkStorage.updateProfile(editingProfileId, data);
-        showBanner(`Profile "${name}" saved!`, 'success');
-      } else {
-        const newProfile = await LinkStorage.addProfile(data);
-        // Make the newly created profile active
-        await LinkStorage.setActiveProfileId(newProfile.id);
-        showBanner(`Profile "${name}" created and set as active!`, 'success');
-      }
-
-      await loadProfiles();
-      profileEditForm.classList.add('hidden');
-      profileListSection.classList.remove('hidden');
-    } catch (err) {
-      showBanner(`Failed to save: ${err.message}`, 'error');
-    }
-  });
-
-  // ─── Active Tab Grabber ─────────────────────────────────────────────────────
-
-  async function fetchActiveTab() {
-    try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (tab && tab.url) {
-        currentActiveTab = tab;
-        activeTabTitle.textContent = tab.title || tab.url;
-        activeTabUrl.textContent = tab.url;
-        updateGrabButtonState();
-      } else {
-        activeTabTitle.textContent = 'No active webpage detected';
-        activeTabUrl.textContent = '';
-        btnGrabCurrentTab.disabled = true;
-      }
-    } catch (err) {
-      console.warn('Could not query active tab:', err);
-      activeTabTitle.textContent = 'Unable to read active tab';
-      btnGrabCurrentTab.disabled = true;
-    }
-  }
-
-  function updateGrabButtonState() {
-    if (!currentActiveTab || !currentActiveTab.url) return;
-    const exists = allLinks.some(l => l.url.toLowerCase() === currentActiveTab.url.toLowerCase());
-    if (exists) {
-      grabBtnLabel.textContent = 'Already Saved';
-      btnGrabCurrentTab.classList.remove('btn-primary');
-      btnGrabCurrentTab.classList.add('btn-secondary');
-    } else {
-      grabBtnLabel.textContent = 'Grab Tab';
-      btnGrabCurrentTab.classList.remove('btn-secondary');
-      btnGrabCurrentTab.classList.add('btn-primary');
-      btnGrabCurrentTab.disabled = false;
-    }
-  }
-
-  btnGrabCurrentTab.addEventListener('click', async () => {
-    if (!currentActiveTab || !currentActiveTab.url) return;
-
-    try {
-      btnGrabCurrentTab.disabled = true;
-      const result = await LinkStorage.addLink({
-        url: currentActiveTab.url,
-        title: currentActiveTab.title || currentActiveTab.url
+      const results = await chrome.scripting.executeScript({
+        target: { tabId: activeTab.id },
+        files: ['scripts/image-extractor.js']
       });
 
-      if (result.isDuplicate) {
-        showBanner(`"${result.item.domain || result.item.url}" is already in your queue.`, 'info');
-      } else {
-        showBanner(`Saved "${result.item.title || result.item.url}" to queue!`, 'success');
+      if (results && results[0] && Array.isArray(results[0].result)) {
+        const scanned = results[0].result;
+        if (scanned.length === 0) {
+          showAlert('No images found on this page.', 'info');
+        } else {
+          const saveResult = await ImageStorage.addBulkImages(scanned);
+          allImages = await ImageStorage.getImages();
+          showAlert(`Found ${scanned.length} images (${saveResult.added} new added).`, 'success');
+        }
       }
-
-      await loadLinks();
-      updateGrabButtonState();
     } catch (err) {
-      showBanner(`Error: ${err.message}`, 'error');
+      console.warn('Script execution error:', err);
+      showAlert(`Could not scan page: ${err.message || 'Permission denied'}`, 'error');
     } finally {
-      btnGrabCurrentTab.disabled = false;
+      scanBtnLabel.textContent = 'Scan Tab';
+      btnScanTab.disabled = false;
+      render();
     }
+  }
+
+  // ─── Slider & Filter Logic ─────────────────────────────────────────────────
+  function updateSliderBadges() {
+    widthValueBadge.textContent = minWidth > 0 ? `≥ ${minWidth} px` : 'All Widths';
+    heightValueBadge.textContent = minHeight > 0 ? `≥ ${minHeight} px` : 'All Heights';
+  }
+
+  widthSlider.addEventListener('input', (e) => {
+    minWidth = parseInt(e.target.value, 10) || 0;
+    updateSliderBadges();
+    ImageStorage.saveSliderPrefs({ minWidth, minHeight });
+    render();
   });
 
-  // ─── Load and Render Links ───────────────────────────────────────────────────
+  heightSlider.addEventListener('input', (e) => {
+    minHeight = parseInt(e.target.value, 10) || 0;
+    updateSliderBadges();
+    ImageStorage.saveSliderPrefs({ minWidth, minHeight });
+    render();
+  });
 
-  async function loadLinks() {
-    allLinks = await LinkStorage.getLinks();
-    updateCounters();
-    renderTable();
-    updateGrabButtonState();
-  }
+  btnResetSliders.addEventListener('click', () => {
+    minWidth = 0;
+    minHeight = 0;
+    widthSlider.value = 0;
+    heightSlider.value = 0;
+    updateSliderBadges();
+    presetButtons.forEach(btn => btn.classList.remove('active'));
+    document.querySelector('.preset-btn[data-preset="all"]')?.classList.add('active');
+    ImageStorage.saveSliderPrefs({ minWidth: 0, minHeight: 0 });
+    render();
+  });
 
-  function updateCounters() {
-    const total = allLinks.length;
-    const pending = allLinks.filter(l => l.status === 'pending' || l.status === 'failed').length;
-    const sent = allLinks.filter(l => l.status === 'sent').length;
+  presetButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      presetButtons.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const preset = btn.dataset.preset;
 
-    countAll.textContent = total;
-    countPending.textContent = pending;
-    countSent.textContent = sent;
+      if (preset === 'all') {
+        minWidth = 0;
+        minHeight = 0;
+      } else if (preset === 'icons-excluded') {
+        minWidth = 100;
+        minHeight = 100;
+      } else if (preset === 'medium') {
+        minWidth = 400;
+        minHeight = 300;
+      } else if (preset === 'hd') {
+        minWidth = 1080;
+        minHeight = 720;
+      }
 
-    unsentBadgeText.textContent = `${pending} unsent link${pending === 1 ? '' : 's'}`;
-    sendAllBtnText.textContent = `Send All Unsent to Telegram (${pending})`;
-    totalCounter.textContent = `${total} link${total === 1 ? '' : 's'} total`;
+      widthSlider.value = minWidth;
+      heightSlider.value = minHeight;
+      updateSliderBadges();
+      ImageStorage.saveSliderPrefs({ minWidth, minHeight });
+      render();
+    });
+  });
 
-    btnSendAllUnsent.disabled = pending === 0;
-  }
+  // ─── Filter & Search Helpers ───────────────────────────────────────────────
+  function getFilteredImages() {
+    return allImages.filter(img => {
+      // 1. Status Tab filter
+      if (currentFilter === 'pending' && img.status === 'sent') return false;
+      if (currentFilter === 'sent' && img.status !== 'sent') return false;
 
-  function getFilteredLinks() {
-    return allLinks.filter(item => {
-      if (currentFilter === 'pending' && item.status === 'sent') return false;
-      if (currentFilter === 'sent' && item.status !== 'sent') return false;
+      // 2. Slider dimension filter
+      // If image has measured dimensions, check them
+      if (img.width > 0 && img.width < minWidth) return false;
+      if (img.height > 0 && img.height < minHeight) return false;
+      // If user specified a non-zero filter and image is explicitly 0x0 or 1x1
+      if ((minWidth > 0 || minHeight > 0) && (img.width === 1 && img.height === 1)) return false;
 
+      // 3. Search query filter
       if (searchQuery) {
         const q = searchQuery.toLowerCase();
-        const matchesUrl = item.url && item.url.toLowerCase().includes(q);
-        const matchesTitle = item.title && item.title.toLowerCase().includes(q);
-        const matchesDomain = item.domain && item.domain.toLowerCase().includes(q);
-        if (!matchesUrl && !matchesTitle && !matchesDomain) return false;
+        const matchAlt = (img.alt || '').toLowerCase().includes(q);
+        const matchUrl = (img.url || '').toLowerCase().includes(q);
+        const matchFormat = (img.format || '').toLowerCase().includes(q);
+        if (!matchAlt && !matchUrl && !matchFormat) return false;
       }
 
       return true;
     });
   }
 
-  function renderTable() {
-    const filtered = getFilteredLinks();
-    linksTableBody.textContent = '';
+  // ─── Render Engine ─────────────────────────────────────────────────────────
+  function render() {
+    const filtered = getFilteredImages();
+    const totalCount = allImages.length;
+    const pendingCount = allImages.filter(img => img.status === 'pending' || img.status === 'failed').length;
+    const sentCount = allImages.filter(img => img.status === 'sent').length;
 
-    if (allLinks.length === 0) {
+    // Update Counter Badges
+    unsentBadgeText.textContent = `${pendingCount} unsent image${pendingCount === 1 ? '' : 's'}`;
+    countAll.textContent = totalCount;
+    countPending.textContent = pendingCount;
+    countSent.textContent = sentCount;
+    totalCounter.textContent = `${totalCount} total images`;
+    showingCountText.textContent = `${filtered.length} / ${totalCount} images`;
+
+    // Update Select All Checkbox state
+    const visibleSelectedCount = filtered.filter(img => selectedImageIds.has(img.id)).length;
+    selectAllCheckbox.checked = filtered.length > 0 && visibleSelectedCount === filtered.length;
+    selectAllCheckbox.indeterminate = visibleSelectedCount > 0 && visibleSelectedCount < filtered.length;
+
+    // Update Send Button text
+    const selectedCount = selectedImageIds.size;
+    if (selectedCount > 0) {
+      sendAllBtnText.textContent = `Send Selected to Telegram (${selectedCount})`;
+      selectionBar.classList.remove('hidden');
+      selectedCountText.textContent = `${selectedCount} selected`;
+    } else {
+      sendAllBtnText.textContent = `Send Selected to Telegram (${filtered.length})`;
+      selectionBar.classList.add('hidden');
+    }
+
+    // Render Grid
+    imageGrid.innerHTML = '';
+
+    if (totalCount === 0) {
       emptyState.classList.remove('hidden');
       noMatchState.classList.add('hidden');
-      selectAllCheckbox.disabled = true;
-      selectAllCheckbox.checked = false;
-      updateSelectionBar();
+      imageGrid.classList.add('hidden');
+      return;
+    }
+
+    if (filtered.length === 0) {
+      emptyState.classList.add('hidden');
+      noMatchState.classList.remove('hidden');
+      imageGrid.classList.add('hidden');
       return;
     }
 
     emptyState.classList.add('hidden');
-
-    if (filtered.length === 0) {
-      noMatchState.classList.remove('hidden');
-      selectAllCheckbox.disabled = true;
-      selectAllCheckbox.checked = false;
-      updateSelectionBar();
-      return;
-    }
-
     noMatchState.classList.add('hidden');
-    selectAllCheckbox.disabled = false;
+    imageGrid.classList.remove('hidden');
 
-    const allFilteredSelected = filtered.every(item => selectedIds.has(item.id));
-    selectAllCheckbox.checked = filtered.length > 0 && allFilteredSelected;
+    const fragment = document.createDocumentFragment();
 
-    filtered.forEach(item => {
-      const tr = document.createElement('tr');
-      tr.dataset.id = item.id;
+    filtered.forEach(img => {
+      const card = document.createElement('div');
+      card.className = `image-card ${selectedImageIds.has(img.id) ? 'selected' : ''}`;
+      card.dataset.id = img.id;
 
-      const isChecked = selectedIds.has(item.id);
-      const domain = item.domain || 'link';
-      const statusClass = item.status === 'sent' ? 'sent' : (item.status === 'failed' ? 'failed' : 'pending');
-      const statusLabel = item.status === 'sent' ? 'Sent' : (item.status === 'failed' ? 'Failed' : 'Pending');
+      const isHd = (img.width >= 1080 || img.height >= 1080);
+      const dimsLabel = (img.width && img.height) ? `${img.width} × ${img.height}` : (img.format || 'IMAGE');
 
-      // Checkbox column
-      const tdCb = document.createElement('td');
-      tdCb.className = 'col-checkbox';
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.className = 'row-checkbox';
-      cb.dataset.id = item.id;
-      cb.checked = isChecked;
-      tdCb.appendChild(cb);
+      card.innerHTML = `
+        <div class="image-card-checkbox-wrap">
+          <input type="checkbox" class="image-card-checkbox" ${selectedImageIds.has(img.id) ? 'checked' : ''} data-id="${img.id}">
+        </div>
+        <span class="image-badge-dims ${isHd ? 'hd' : ''}">${dimsLabel}</span>
+        <div class="image-card-thumb-wrap">
+          <img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.alt || 'Image')}" class="image-card-thumb" loading="lazy">
+        </div>
+        <div class="image-card-actions">
+          <button class="card-action-btn btn-preview" title="Zoom Preview" data-id="${img.id}">🔍 Zoom</button>
+          <button class="card-action-btn btn-send-single" title="Send this image" data-id="${img.id}">✈️ Send</button>
+        </div>
+        <div class="image-card-footer">
+          <div class="image-card-title" title="${escapeHtml(img.alt || img.url)}">${escapeHtml(img.alt || img.url)}</div>
+          <div class="image-card-meta">
+            <span>${escapeHtml(img.format || 'IMG')}</span>
+            <span class="status-pill ${img.status || 'pending'}">${img.status || 'pending'}</span>
+          </div>
+        </div>
+      `;
 
-      // Details column
-      const tdDetails = document.createElement('td');
-      tdDetails.className = 'col-details';
-      const titleDiv = document.createElement('div');
-      titleDiv.className = 'link-title-text';
-      titleDiv.title = item.title || item.url;
-      titleDiv.textContent = item.title || item.url;
+      // Click card to toggle selection (if not clicking buttons)
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.card-action-btn') || e.target.closest('.image-card-checkbox')) return;
+        toggleImageSelection(img.id);
+      });
 
-      const subRow = document.createElement('div');
-      subRow.className = 'link-sub-row';
-      const domainBadge = document.createElement('span');
-      domainBadge.className = 'link-domain-badge';
-      domainBadge.textContent = domain;
-      const urlAnchor = document.createElement('a');
-      urlAnchor.href = item.url;
-      urlAnchor.target = '_blank';
-      urlAnchor.className = 'link-url-anchor';
-      urlAnchor.title = item.url;
-      urlAnchor.textContent = item.url;
-      subRow.appendChild(domainBadge);
-      subRow.appendChild(urlAnchor);
+      // Checkbox event
+      const cb = card.querySelector('.image-card-checkbox');
+      cb.addEventListener('change', (e) => {
+        e.stopPropagation();
+        toggleImageSelection(img.id, cb.checked);
+      });
 
-      tdDetails.appendChild(titleDiv);
-      tdDetails.appendChild(subRow);
+      // Preview button
+      const btnPreview = card.querySelector('.btn-preview');
+      btnPreview.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openLightbox(img);
+      });
 
-      // Status column
-      const tdStatus = document.createElement('td');
-      tdStatus.className = 'col-status';
-      const statusSpan = document.createElement('span');
-      statusSpan.className = `status-badge ${statusClass}`;
-      if (item.errorMessage) statusSpan.title = item.errorMessage;
-      statusSpan.textContent = statusLabel;
-      tdStatus.appendChild(statusSpan);
+      // Single Send button
+      const btnSendSingle = card.querySelector('.btn-send-single');
+      btnSendSingle.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await sendSingleImageDirectly(img);
+      });
 
-      // Actions column
-      const tdActions = document.createElement('td');
-      tdActions.className = 'col-actions';
-      const rowActions = document.createElement('div');
-      rowActions.className = 'row-actions';
-
-      const sendBtn = document.createElement('button');
-      sendBtn.className = 'action-btn send-btn';
-      sendBtn.dataset.action = 'send';
-      sendBtn.dataset.id = item.id;
-      sendBtn.title = 'Send this link to Telegram bubble';
-      sendBtn.textContent = '✈';
-
-      const deleteBtn = document.createElement('button');
-      deleteBtn.className = 'action-btn delete-btn';
-      deleteBtn.dataset.action = 'delete';
-      deleteBtn.dataset.id = item.id;
-      deleteBtn.title = 'Delete link';
-      deleteBtn.textContent = '🗑';
-
-      rowActions.appendChild(sendBtn);
-      rowActions.appendChild(deleteBtn);
-      tdActions.appendChild(rowActions);
-
-      tr.appendChild(tdCb);
-      tr.appendChild(tdDetails);
-      tr.appendChild(tdStatus);
-      tr.appendChild(tdActions);
-
-      linksTableBody.appendChild(tr);
+      fragment.appendChild(card);
     });
 
-    updateSelectionBar();
+    imageGrid.appendChild(fragment);
   }
 
-  // --- Table Event Delegation ---
-  linksTableBody.addEventListener('click', async (e) => {
-    const target = e.target.closest('button, input');
-    if (!target) return;
-
-    const id = target.dataset.id;
-    if (!id) return;
-
-    if (target.classList.contains('row-checkbox')) {
-      if (target.checked) {
-        selectedIds.add(id);
-      } else {
-        selectedIds.delete(id);
-      }
-      updateSelectionBar();
-      const filtered = getFilteredLinks();
-      selectAllCheckbox.checked = filtered.length > 0 && filtered.every(item => selectedIds.has(item.id));
-      return;
+  // ─── Selection Controls ────────────────────────────────────────────────────
+  function toggleImageSelection(id, explicitState) {
+    if (explicitState !== undefined) {
+      if (explicitState) selectedImageIds.add(id);
+      else selectedImageIds.delete(id);
+    } else {
+      if (selectedImageIds.has(id)) selectedImageIds.delete(id);
+      else selectedImageIds.add(id);
     }
+    render();
+  }
 
-    const action = target.dataset.action;
-    if (action === 'send') {
-      await sendSingleLink(id, target);
-    } else if (action === 'delete') {
-      await deleteSingleLink(id);
-    }
-  });
-
-  // Select All Checkbox
   selectAllCheckbox.addEventListener('change', () => {
-    const filtered = getFilteredLinks();
+    const filtered = getFilteredImages();
     if (selectAllCheckbox.checked) {
-      filtered.forEach(item => selectedIds.add(item.id));
+      filtered.forEach(img => selectedImageIds.add(img.id));
     } else {
-      filtered.forEach(item => selectedIds.delete(item.id));
+      filtered.forEach(img => selectedImageIds.delete(img.id));
     }
-    renderTable();
+    render();
   });
 
-  function updateSelectionBar() {
-    const count = selectedIds.size;
-    if (count > 0) {
-      selectionBar.classList.remove('hidden');
-      selectedCountText.textContent = `${count} selected`;
-    } else {
-      selectionBar.classList.add('hidden');
-    }
-  }
+  btnSelectAllFiltered.addEventListener('click', () => {
+    const filtered = getFilteredImages();
+    filtered.forEach(img => selectedImageIds.add(img.id));
+    render();
+  });
 
-  // --- Filter Tabs and Search ---
+  btnDeselectAll.addEventListener('click', () => {
+    selectedImageIds.clear();
+    render();
+  });
+
+  btnDeleteSelected.addEventListener('click', async () => {
+    if (selectedImageIds.size === 0) return;
+    const ids = Array.from(selectedImageIds);
+    await ImageStorage.deleteImages(ids);
+    selectedImageIds.clear();
+    allImages = await ImageStorage.getImages();
+    showAlert(`Deleted ${ids.length} image(s).`, 'info');
+    render();
+  });
+
+  // ─── Tabs & Search Filters ─────────────────────────────────────────────────
   filterTabs.forEach(tab => {
     tab.addEventListener('click', () => {
       filterTabs.forEach(t => t.classList.remove('active'));
       tab.classList.add('active');
       currentFilter = tab.dataset.filter;
-      renderTable();
+      render();
     });
   });
 
   searchInput.addEventListener('input', (e) => {
     searchQuery = e.target.value.trim();
-    renderTable();
+    render();
   });
 
-  // --- Delete Operations ---
-  async function deleteSingleLink(id) {
-    selectedIds.delete(id);
-    await LinkStorage.deleteLink(id);
-    await loadLinks();
-  }
+  // ─── Sending Logic ─────────────────────────────────────────────────────────
+  btnSendAllUnsent.addEventListener('click', async () => {
+    const filtered = getFilteredImages();
+    let targetIds = [];
 
-  btnDeleteSelected.addEventListener('click', async () => {
-    if (selectedIds.size === 0) return;
-    const confirmDelete = confirm(`Delete ${selectedIds.size} selected link(s)?`);
-    if (!confirmDelete) return;
+    if (selectedImageIds.size > 0) {
+      targetIds = Array.from(selectedImageIds);
+    } else {
+      targetIds = filtered.map(img => img.id);
+    }
 
-    await LinkStorage.deleteLinks(Array.from(selectedIds));
-    selectedIds.clear();
-    await loadLinks();
-    showBanner('Selected links deleted.', 'info');
-  });
-
-  btnClearSent.addEventListener('click', async () => {
-    const sentCount = allLinks.filter(l => l.status === 'sent').length;
-    if (sentCount === 0) {
-      showBanner('No sent links to clear.', 'info');
+    if (targetIds.length === 0) {
+      showAlert('No images to send.', 'info');
       return;
     }
-    await LinkStorage.clearSentLinks();
-    selectedIds.clear();
-    await loadLinks();
-    showBanner(`Cleared ${sentCount} sent link(s).`, 'success');
+
+    if (!activeProfile || !activeProfile.botToken || !activeProfile.chatId) {
+      showAlert('Configure your Telegram Bot Token & Chat ID in settings first!', 'error');
+      openSettingsDrawer();
+      return;
+    }
+
+    startBulkSend(targetIds, `Sending ${targetIds.length} images`);
+  });
+
+  btnSendSelected.addEventListener('click', async () => {
+    if (selectedImageIds.size === 0) return;
+    startBulkSend(Array.from(selectedImageIds), `Sending ${selectedImageIds.size} images`);
+  });
+
+  async function sendSingleImageDirectly(img) {
+    if (!activeProfile || !activeProfile.botToken || !activeProfile.chatId) {
+      showAlert('Configure your Telegram settings first.', 'error');
+      openSettingsDrawer();
+      return;
+    }
+
+    showAlert(`Sending ${img.alt || 'image'} to Telegram...`, 'info');
+    const result = await TelegramService.sendSingleImage(activeProfile.botToken, activeProfile.chatId, img, activeProfile);
+    if (result.success) {
+      await ImageStorage.markStatus(img.id, 'sent');
+      allImages = await ImageStorage.getImages();
+      showAlert('Image sent to Telegram!', 'success');
+      render();
+    } else {
+      await ImageStorage.markStatus(img.id, 'failed', result.error);
+      allImages = await ImageStorage.getImages();
+      showAlert(`Send failed: ${result.error}`, 'error');
+      render();
+    }
+  }
+
+  function startBulkSend(targetIds, title) {
+    chrome.runtime.sendMessage({
+      type: 'START_BULK_SEND',
+      targetIds,
+      title
+    }, (resp) => {
+      if (resp && resp.success) {
+        showProgressOverlay(title, 0, targetIds.length);
+      } else {
+        showAlert(resp?.error || 'Could not start sending.', 'error');
+      }
+    });
+  }
+
+  btnCancelSend.addEventListener('click', () => {
+    chrome.runtime.sendMessage({ type: 'STOP_BULK_SEND' });
+    btnCancelSend.textContent = 'Stopping...';
+    btnCancelSend.disabled = true;
+  });
+
+  function showProgressOverlay(title, current, total) {
+    progressOverlay.classList.remove('hidden');
+    progressTitle.textContent = title || 'Sending to Telegram...';
+    progressStep.textContent = `${current} / ${total}`;
+    const pct = total > 0 ? Math.round((current / total) * 100) : 0;
+    progressBarFill.style.width = `${pct}%`;
+    btnCancelSend.textContent = 'Stop Sending';
+    btnCancelSend.disabled = false;
+  }
+
+  function hideProgressOverlay() {
+    progressOverlay.classList.add('hidden');
+  }
+
+  function checkBackgroundSendStatus() {
+    chrome.runtime.sendMessage({ type: 'GET_SEND_STATUS' }, (resp) => {
+      if (resp && resp.status && resp.status.active) {
+        showProgressOverlay(resp.status.title, resp.status.currentIdx, resp.status.total);
+        progressCurrentUrl.textContent = resp.status.currentUrl || '';
+      }
+    });
+  }
+
+  // Runtime listener for background events
+  chrome.runtime.onMessage.addListener((message) => {
+    if (message.type === 'BULK_SEND_PROGRESS') {
+      const s = message.status;
+      showProgressOverlay(s.title, s.currentIdx, s.total);
+      progressCurrentUrl.textContent = s.currentUrl || '';
+    } else if (message.type === 'BULK_SEND_FINISHED') {
+      hideProgressOverlay();
+      ImageStorage.getImages().then(imgs => {
+        allImages = imgs;
+        render();
+      });
+    }
+  });
+
+  // ─── Profiles Management ───────────────────────────────────────────────────
+  async function loadProfiles() {
+    profiles = await ImageStorage.getProfiles();
+    const activeId = await ImageStorage.getActiveProfileId();
+    activeProfile = profiles.find(p => p.id === activeId) || profiles[0] || null;
+
+    activeProfileSelect.innerHTML = '';
+    profiles.forEach(p => {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.name || 'Default';
+      if (p.id === activeProfile?.id) opt.selected = true;
+      activeProfileSelect.appendChild(opt);
+    });
+
+    renderProfileList();
+  }
+
+  activeProfileSelect.addEventListener('change', async (e) => {
+    const id = e.target.value;
+    await ImageStorage.setActiveProfileId(id);
+    activeProfile = profiles.find(p => p.id === id) || null;
+    showAlert(`Switched profile to "${activeProfile?.name || 'Default'}"`, 'info');
+  });
+
+  function renderProfileList() {
+    profileListContainer.innerHTML = '';
+    profiles.forEach(p => {
+      const row = document.createElement('div');
+      row.className = 'profile-item-row';
+      const isAct = p.id === activeProfile?.id;
+
+      row.innerHTML = `
+        <div class="profile-item-info">
+          <span class="profile-item-name">${escapeHtml(p.name)} ${isAct ? '⭐ (Active)' : ''}</span>
+          <span class="profile-item-detail">${p.chatId ? `Chat: ${escapeHtml(p.chatId)}` : 'No Chat ID'} • Mode: ${p.sendMode || 'individual'}</span>
+        </div>
+        <div class="profile-item-actions">
+          <button class="btn btn-secondary btn-sm btn-edit-p" data-id="${p.id}">Edit</button>
+          ${profiles.length > 1 ? `<button class="btn btn-danger btn-sm btn-del-p" data-id="${p.id}">Delete</button>` : ''}
+        </div>
+      `;
+
+      row.querySelector('.btn-edit-p').addEventListener('click', () => openProfileEdit(p.id));
+      if (profiles.length > 1) {
+        row.querySelector('.btn-del-p').addEventListener('click', async () => {
+          if (confirm(`Delete profile "${p.name}"?`)) {
+            await ImageStorage.deleteProfile(p.id);
+            await loadProfiles();
+          }
+        });
+      }
+
+      profileListContainer.appendChild(row);
+    });
+  }
+
+  function openProfileEdit(profileId) {
+    editingProfileId = profileId;
+    const p = profileId ? profiles.find(item => item.id === profileId) : null;
+
+    profileEditTitle.textContent = p ? `Edit Profile (${p.name})` : 'New Profile';
+    editProfileName.value = p ? p.name : 'New Profile';
+    editBotToken.value = p ? p.botToken : '';
+    editChatId.value = p ? p.chatId : '';
+    editTopicId.value = p ? (p.topicId || '') : '';
+    editSendMode.value = p ? (p.sendMode || 'individual') : 'individual';
+    editDelay.value = p ? (p.delayMs || 600) : 600;
+    editFormat.value = p ? (p.captionFormat || 'title_and_url') : 'title_and_url';
+    editSilentNotification.checked = p ? Boolean(p.silentNotification) : false;
+    editSendAsDocument.checked = p ? Boolean(p.sendAsDocument) : false;
+
+    profileTestResult.className = 'test-result hidden';
+    profileListSection.classList.add('hidden');
+    profileEditForm.classList.remove('hidden');
+  }
+
+  function closeProfileEdit() {
+    profileEditForm.classList.add('hidden');
+    profileListSection.classList.remove('hidden');
+    editingProfileId = null;
+  }
+
+  btnAddProfile.addEventListener('click', () => openProfileEdit(null));
+  btnCancelProfileEdit.addEventListener('click', closeProfileEdit);
+
+  btnToggleEditTokenVisibility.addEventListener('click', () => {
+    editBotToken.type = editBotToken.type === 'password' ? 'text' : 'password';
+  });
+
+  btnTestProfileConnection.addEventListener('click', async () => {
+    const token = editBotToken.value.trim();
+    const chatId = editChatId.value.trim();
+    const topicId = editTopicId.value.trim() || null;
+
+    testProfileSpinner.classList.remove('hidden');
+    btnTestProfileConnection.disabled = true;
+    profileTestResult.className = 'test-result hidden';
+
+    const result = await TelegramService.testConnection(token, chatId, topicId);
+    testProfileSpinner.classList.add('hidden');
+    btnTestProfileConnection.disabled = false;
+
+    profileTestResult.classList.remove('hidden');
+    if (result.success) {
+      profileTestResult.className = 'test-result success';
+      profileTestResult.textContent = `Connected! Bot: @${result.botUsername || result.botName}`;
+    } else {
+      profileTestResult.className = 'test-result error';
+      profileTestResult.textContent = `Failed: ${result.error}`;
+    }
+  });
+
+  btnSaveProfileEdit.addEventListener('click', async () => {
+    const profileData = {
+      name: editProfileName.value.trim() || 'Untitled Profile',
+      botToken: editBotToken.value.trim(),
+      chatId: editChatId.value.trim(),
+      topicId: editTopicId.value.trim(),
+      sendMode: editSendMode.value,
+      delayMs: parseInt(editDelay.value, 10) || 600,
+      captionFormat: editFormat.value,
+      silentNotification: editSilentNotification.checked,
+      sendAsDocument: editSendAsDocument.checked
+    };
+
+    if (editingProfileId) {
+      await ImageStorage.updateProfile(editingProfileId, profileData);
+    } else {
+      const newP = await ImageStorage.addProfile(profileData);
+      await ImageStorage.setActiveProfileId(newP.id);
+    }
+
+    await loadProfiles();
+    closeProfileEdit();
+    showAlert('Profile saved successfully!', 'success');
+  });
+
+  // ─── Drawers Toggle ────────────────────────────────────────────────────────
+  function openSettingsDrawer() {
+    settingsDrawer.classList.remove('hidden');
+    manualAddDrawer.classList.add('hidden');
+  }
+
+  btnToggleSettings.addEventListener('click', () => {
+    if (settingsDrawer.classList.contains('hidden')) {
+      openSettingsDrawer();
+    } else {
+      settingsDrawer.classList.add('hidden');
+    }
+  });
+
+  btnCloseSettings.addEventListener('click', () => settingsDrawer.classList.add('hidden'));
+
+  btnToggleManualAdd.addEventListener('click', () => {
+    if (manualAddDrawer.classList.contains('hidden')) {
+      manualAddDrawer.classList.remove('hidden');
+      settingsDrawer.classList.add('hidden');
+      manualInputUrls.focus();
+    } else {
+      manualAddDrawer.classList.add('hidden');
+    }
+  });
+
+  btnCloseManualAdd.addEventListener('click', () => manualAddDrawer.classList.add('hidden'));
+
+  btnAddManualLink.addEventListener('click', async () => {
+    const raw = manualInputUrls.value.trim();
+    if (!raw) return;
+
+    const lines = raw.split(/[\r\n]+/).map(l => l.trim()).filter(Boolean);
+    const items = lines.map(url => ({
+      url,
+      alt: 'Manually Added Image',
+      pageTitle: activeTab?.title || 'Manual Import',
+      pageUrl: activeTab?.url || ''
+    }));
+
+    const res = await ImageStorage.addBulkImages(items);
+    manualInputUrls.value = '';
+    manualAddDrawer.classList.add('hidden');
+    allImages = await ImageStorage.getImages();
+    showAlert(`Added ${res.added} images (${res.duplicates} duplicates skipped).`, 'success');
+    render();
+  });
+
+  // ─── Clear Actions ─────────────────────────────────────────────────────────
+  btnClearSent.addEventListener('click', async () => {
+    await ImageStorage.clearSentImages();
+    allImages = await ImageStorage.getImages();
+    showAlert('Cleared sent images from queue.', 'info');
+    render();
   });
 
   btnClearAll.addEventListener('click', async () => {
-    if (allLinks.length === 0) return;
-    const ok = confirm('Are you sure you want to clear ALL links?');
-    if (!ok) return;
-
-    await LinkStorage.clearAllLinks();
-    selectedIds.clear();
-    await loadLinks();
-    showBanner('All links cleared.', 'info');
-  });
-
-  // --- Manual Add Link Drawer ---
-  btnToggleManualAdd.addEventListener('click', () => {
-    manualAddDrawer.classList.toggle('hidden');
-    if (!manualAddDrawer.classList.contains('hidden')) {
-      settingsDrawer.classList.add('hidden');
-      manualInputUrls.focus();
+    if (confirm('Clear all images from queue?')) {
+      await ImageStorage.clearAllImages();
+      allImages = [];
+      selectedImageIds.clear();
+      showAlert('All images cleared.', 'info');
+      render();
     }
   });
 
-  btnCloseManualAdd.addEventListener('click', () => {
-    manualAddDrawer.classList.add('hidden');
-  });
+  btnScanTab.addEventListener('click', performTabScan);
 
-  btnAddManualLink.addEventListener('click', async () => {
-    const urlsText = manualInputUrls.value.trim();
-    const titleText = manualInputTitle.value.trim();
-
-    if (!urlsText) {
-      showBanner('Please enter at least one URL.', 'error');
-      return;
-    }
-
-    try {
-      const lines = urlsText.split(/[\r\n]+/).map(l => l.trim()).filter(Boolean);
-      if (lines.length === 1) {
-        const result = await LinkStorage.addLink({ url: lines[0], title: titleText || lines[0] });
-        if (result.isDuplicate) {
-          showBanner(`"${result.item.domain || result.item.url}" is already saved.`, 'info');
-        } else {
-          showBanner('Link added to queue!', 'success');
-        }
-      } else {
-        const result = await LinkStorage.addBulkUrls(urlsText);
-        showBanner(`Added ${result.added} links (${result.duplicates} duplicates skipped).`, 'success');
-      }
-
-      manualInputUrls.value = '';
-      manualInputTitle.value = '';
-      manualAddDrawer.classList.add('hidden');
-      await loadLinks();
-    } catch (err) {
-      showBanner(`Failed to add: ${err.message}`, 'error');
-    }
-  });
-
-  // --- Open Full Manager Tab ---
   btnOpenManager.addEventListener('click', () => {
-    chrome.tabs.create({ url: chrome.runtime.getURL('manager/manager.html') });
+    chrome.runtime.openOptionsPage();
   });
 
-  // --- Settings Drawer Toggle ---
-  btnToggleSettings.addEventListener('click', () => {
-    settingsDrawer.classList.toggle('hidden');
-    if (!settingsDrawer.classList.contains('hidden')) {
-      manualAddDrawer.classList.add('hidden');
-      // Always show profile list when opening
-      profileEditForm.classList.add('hidden');
-      profileListSection.classList.remove('hidden');
-      hideBanner();
-    }
-  });
-
-  btnCloseSettings.addEventListener('click', () => {
-    settingsDrawer.classList.add('hidden');
-  });
-
-  // ─── Telegram Sending Logic ──────────────────────────────────────────────────
-
-  /** Get the currently selected profile for sending */
-  async function getActiveProfile() {
-    const profile = await LinkStorage.getActiveProfile();
-    if (!profile || !profile.botToken || !profile.chatId) {
-      settingsDrawer.classList.remove('hidden');
-      profileEditForm.classList.add('hidden');
-      profileListSection.classList.remove('hidden');
-      showBanner('Please configure a Telegram profile with Bot Token and Chat ID first.', 'error', 5000);
-      return null;
-    }
-    return profile;
+  // ─── Lightbox Modal ────────────────────────────────────────────────────────
+  function openLightbox(img) {
+    lightboxImg.src = img.url;
+    lightboxDims.textContent = (img.width && img.height) ? `${img.width} × ${img.height} px` : (img.format || '');
+    lightboxTitle.textContent = img.alt || img.url;
+    lightboxModal.classList.remove('hidden');
   }
 
-  // Single Link Send
-  async function sendSingleLink(id, buttonEl) {
-    const profile = await getActiveProfile();
-    if (!profile) return;
+  btnCloseLightbox.addEventListener('click', () => lightboxModal.classList.add('hidden'));
+  lightboxModal.querySelector('.lightbox-backdrop').addEventListener('click', () => lightboxModal.classList.add('hidden'));
 
-    const linkItem = allLinks.find(l => l.id === id);
-    if (!linkItem) return;
+  // ─── Alert Banner Helper ───────────────────────────────────────────────────
+  let alertTimer = null;
+  function showAlert(msg, type = 'info') {
+    if (alertTimer) clearTimeout(alertTimer);
+    alertBanner.className = `alert-banner ${type}`;
+    alertBanner.textContent = msg;
+    alertBanner.classList.remove('hidden');
 
-    const origText = buttonEl.textContent;
-    buttonEl.disabled = true;
-    buttonEl.textContent = '⏳';
-
-    try {
-      const result = await TelegramService.sendSingleBubble(profile.botToken, profile.chatId, linkItem, profile);
-
-      if (result.success) {
-        await LinkStorage.markStatus(id, 'sent');
-        showBanner(`Sent to Telegram: ${linkItem.domain || linkItem.url}`, 'success');
-      } else {
-        await LinkStorage.markStatus(id, 'failed', result.error);
-        showBanner(`Telegram error: ${result.error}`, 'error', 5000);
-      }
-      await loadLinks();
-    } catch (err) {
-      showBanner(`Failed to send: ${err.message}`, 'error');
-    } finally {
-      buttonEl.textContent = origText;
-      buttonEl.disabled = false;
-    }
+    alertTimer = setTimeout(() => {
+      alertBanner.classList.add('hidden');
+    }, 4000);
   }
 
-  // Bulk Send (All Unsent or Selected)
-  async function startBulkSend(targetItems, label) {
-    const profile = await getActiveProfile();
-    if (!profile) return;
-
-    if (targetItems.length === 0) {
-      showBanner('No unsent links to send.', 'info');
-      return;
-    }
-
-    const targetIds = targetItems.map(item => item.id);
-    chrome.runtime.sendMessage({ type: 'START_BULK_SEND', targetIds, title: label }, (response) => {
-      if (response && response.success) {
-        // Handled by message listener showing the UI
-        isSendingActive = true;
-      } else {
-        showBanner(`Failed to start: ${response?.error || 'Unknown'}`, 'error');
-      }
-    });
+  function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
   }
-
-  // Handle Background Progress Messages
-  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-    if (msg.type === 'BULK_SEND_PROGRESS' && msg.status) {
-      const s = msg.status;
-      isSendingActive = true;
-      progressOverlay.classList.remove('hidden');
-      progressTitle.textContent = s.title || 'Sending to Telegram...';
-      progressStep.textContent = `${s.currentIdx} / ${s.total}`;
-      const percent = Math.round((s.currentIdx / s.total) * 100);
-      progressBarFill.style.width = `${percent}%`;
-      progressCurrentUrl.textContent = `Sending ${s.currentUrl}...`;
-      btnCancelSend.disabled = false;
-      loadLinks(); // Refresh table in background
-    } else if (msg.type === 'BULK_SEND_FINISHED') {
-      isSendingActive = false;
-      progressOverlay.classList.add('hidden');
-      const s = msg.status;
-      if (!msg.aborted) {
-        if (s.failCount === 0) {
-          showBanner(`🎉 All ${s.successCount} links sent to Telegram!`, 'success', 4500);
-        } else {
-          showBanner(`Sent ${s.successCount} links (${s.failCount} failed. Check red badges for details).`, 'info', 5000);
-        }
-      } else {
-        showBanner(`Queue paused (${s.successCount} sent, ${s.failCount} failed).`, 'info');
-      }
-      selectedIds.clear();
-      loadLinks();
-    }
-  });
-
-  // Check on load if background sending is active
-  async function checkBackgroundStatus() {
-    return new Promise(resolve => {
-      chrome.runtime.sendMessage({ type: 'GET_SEND_STATUS' }, (response) => {
-        if (response && response.status && response.status.active) {
-          const s = response.status;
-          isSendingActive = true;
-          progressOverlay.classList.remove('hidden');
-          progressTitle.textContent = s.title || 'Sending to Telegram...';
-          progressStep.textContent = `${s.currentIdx} / ${s.total}`;
-          const percent = s.total > 0 ? Math.round((s.currentIdx / s.total) * 100) : 0;
-          progressBarFill.style.width = `${percent}%`;
-          progressCurrentUrl.textContent = `Sending ${s.currentUrl}...`;
-        }
-        resolve();
-      });
-    });
-  }
-
-  // Send All Unsent Button
-  btnSendAllUnsent.addEventListener('click', async () => {
-    if (isSendingActive) return;
-    const unsent = allLinks.filter(l => l.status === 'pending' || l.status === 'failed');
-    await startBulkSend(unsent, 'Sending All Unsent Links...');
-  });
-
-  // Send Selected Button
-  btnSendSelected.addEventListener('click', async () => {
-    if (isSendingActive) return;
-    const selected = allLinks.filter(l => selectedIds.has(l.id));
-    await startBulkSend(selected, `Sending ${selected.length} Selected Links...`);
-  });
-
-  // Cancel Bulk Send
-  btnCancelSend.addEventListener('click', () => {
-    btnCancelSend.disabled = true;
-    progressCurrentUrl.textContent = 'Stopping queue...';
-    chrome.runtime.sendMessage({ type: 'STOP_BULK_SEND' });
-  });
-
-  // Initialize
-  const originalInit = init;
-  init = async () => {
-    await originalInit();
-    await checkBackgroundStatus();
-  };
-  await init();
 });

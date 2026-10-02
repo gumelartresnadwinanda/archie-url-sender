@@ -1,35 +1,33 @@
 /**
- * Storage management for Bulk Link Sender Chrome Extension.
+ * Storage management for Bulk Image Sender Chrome Extension.
  * Works across Service Worker, Popup, and Manager page contexts.
- *
- * PROFILES: Each profile has its own botToken, chatId, topicId, and per-send settings.
- * On first load after upgrade, existing flat settings are migrated into a "Default" profile.
  */
 
 (function (root) {
   const STORAGE_KEYS = {
-    LINKS: 'bls_links',
-    SETTINGS: 'bls_settings',       // Legacy key (migrated on first use)
-    PROFILES: 'bls_profiles',
-    ACTIVE_PROFILE_ID: 'bls_active_profile_id'
+    IMAGES: 'bis_images',
+    PROFILES: 'bis_profiles',
+    ACTIVE_PROFILE_ID: 'bis_active_profile_id',
+    SLIDER_PREFS: 'bis_slider_prefs'
   };
 
   const DEFAULT_PROFILE_SETTINGS = {
-    delayMs: 500,
-    messageFormat: 'url_only',
-    disablePreview: false,
+    delayMs: 600,
+    captionFormat: 'title_and_url',
+    sendMode: 'individual', // 'individual' | 'album'
+    sendAsDocument: false,
     silentNotification: false
   };
 
-  function genId() {
+  function genId(prefix = 'item_') {
     return (crypto && crypto.randomUUID)
       ? crypto.randomUUID()
-      : 'profile_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
+      : prefix + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
   }
 
   function makeDefaultProfile(overrides = {}) {
     return {
-      id: genId(),
+      id: genId('profile_'),
       name: 'Default',
       botToken: '',
       chatId: '',
@@ -39,50 +37,28 @@
     };
   }
 
-  function extractDomain(url) {
-    try {
-      const parsed = new URL(url);
-      return parsed.hostname.replace(/^www\./, '');
-    } catch {
-      return '';
-    }
-  }
-
-  function normalizeUrl(url) {
-    if (!url) return '';
-    let trimmed = url.trim();
-    if (!/^https?:\/\//i.test(trimmed)) {
-      trimmed = 'https://' + trimmed;
-    }
-    return trimmed;
-  }
-
-  const LinkStorage = {
+  const ImageStorage = {
     // ─── Profiles ───────────────────────────────────────────────────────────────
 
-    /** Returns all profiles. Migrates legacy flat settings if no profiles exist yet. */
     async getProfiles() {
-      const result = await chrome.storage.local.get([STORAGE_KEYS.PROFILES, STORAGE_KEYS.SETTINGS]);
+      const result = await chrome.storage.local.get([STORAGE_KEYS.PROFILES, 'bls_profiles']);
       let profiles = result[STORAGE_KEYS.PROFILES];
 
+      // Migrate from old bls_profiles if available and bis_profiles is empty
       if (!profiles || !Array.isArray(profiles) || profiles.length === 0) {
-        // Migrate legacy flat settings into a "Default" profile
-        const legacy = result[STORAGE_KEYS.SETTINGS];
-        const defaultProfile = makeDefaultProfile(legacy ? {
-          name: 'Default',
-          botToken: legacy.botToken || '',
-          chatId: legacy.chatId || '',
-          topicId: legacy.topicId || '',
-          delayMs: legacy.delayMs || 500,
-          messageFormat: legacy.messageFormat || 'url_only',
-          disablePreview: Boolean(legacy.disablePreview),
-          silentNotification: Boolean(legacy.silentNotification)
-        } : {});
-
-        profiles = [defaultProfile];
+        const legacyProfiles = result['bls_profiles'];
+        if (legacyProfiles && Array.isArray(legacyProfiles) && legacyProfiles.length > 0) {
+          profiles = legacyProfiles.map(p => ({
+            ...p,
+            captionFormat: p.messageFormat || 'title_and_url',
+            sendMode: 'individual',
+            sendAsDocument: false
+          }));
+        } else {
+          profiles = [makeDefaultProfile()];
+        }
         await chrome.storage.local.set({ [STORAGE_KEYS.PROFILES]: profiles });
-        // Set active profile to this default
-        await chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_PROFILE_ID]: defaultProfile.id });
+        await chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_PROFILE_ID]: profiles[0].id });
       }
 
       return profiles;
@@ -93,16 +69,14 @@
     },
 
     async getActiveProfileId() {
-      const profiles = await this.getProfiles(); // ensures migration
+      const profiles = await this.getProfiles();
       const result = await chrome.storage.local.get(STORAGE_KEYS.ACTIVE_PROFILE_ID);
       const storedId = result[STORAGE_KEYS.ACTIVE_PROFILE_ID];
 
-      // Validate stored ID still exists
       if (storedId && profiles.some(p => p.id === storedId)) {
         return storedId;
       }
 
-      // Fall back to first profile
       const fallbackId = profiles[0] ? profiles[0].id : null;
       if (fallbackId) {
         await chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_PROFILE_ID]: fallbackId });
@@ -116,7 +90,7 @@
 
     async getActiveProfile() {
       const [profiles, activeId] = await Promise.all([this.getProfiles(), this.getActiveProfileId()]);
-      return profiles.find(p => p.id === activeId) || profiles[0] || null;
+      return profiles.find(p => p.id === activeId) || profiles[0] || makeDefaultProfile();
     },
 
     async addProfile(data) {
@@ -126,9 +100,10 @@
         botToken: data.botToken || '',
         chatId: data.chatId || '',
         topicId: data.topicId || '',
-        delayMs: data.delayMs || 500,
-        messageFormat: data.messageFormat || 'url_only',
-        disablePreview: Boolean(data.disablePreview),
+        delayMs: data.delayMs || 600,
+        captionFormat: data.captionFormat || 'title_and_url',
+        sendMode: data.sendMode || 'individual',
+        sendAsDocument: Boolean(data.sendAsDocument),
         silentNotification: Boolean(data.silentNotification)
       });
       profiles.push(newProfile);
@@ -140,7 +115,7 @@
       const profiles = await this.getProfiles();
       const index = profiles.findIndex(p => p.id === id);
       if (index === -1) return null;
-      profiles[index] = { ...profiles[index], ...updates, id }; // id cannot change
+      profiles[index] = { ...profiles[index], ...updates, id };
       await this.saveProfiles(profiles);
       return profiles[index];
     },
@@ -153,7 +128,6 @@
       const filtered = profiles.filter(p => p.id !== id);
       await this.saveProfiles(filtered);
 
-      // If we deleted the active profile, switch to first
       const activeId = await this.getActiveProfileId();
       if (activeId === id) {
         await this.setActiveProfileId(filtered[0].id);
@@ -162,158 +136,158 @@
       return filtered;
     },
 
-    // ─── Legacy settings shim (for backward compat) ─────────────────────────────
+    // ─── Slider Preferences ───────────────────────────────────────────────────
 
-    /** @deprecated Use getActiveProfile() instead */
-    async getSettings() {
-      return await this.getActiveProfile() || makeDefaultProfile();
+    async getSliderPrefs() {
+      const result = await chrome.storage.local.get(STORAGE_KEYS.SLIDER_PREFS);
+      return result[STORAGE_KEYS.SLIDER_PREFS] || { minWidth: 0, minHeight: 0 };
     },
 
-    /** @deprecated Use updateProfile() instead */
-    async saveSettings(settings) {
-      const activeId = await this.getActiveProfileId();
-      if (activeId) {
-        return await this.updateProfile(activeId, settings);
-      }
-      return settings;
+    async saveSliderPrefs(prefs) {
+      await chrome.storage.local.set({ [STORAGE_KEYS.SLIDER_PREFS]: prefs });
     },
 
-    // ─── Links ──────────────────────────────────────────────────────────────────
+    // ─── Images Storage & Queue ───────────────────────────────────────────────
 
-    async getLinks() {
-      const result = await chrome.storage.local.get(STORAGE_KEYS.LINKS);
-      const links = result[STORAGE_KEYS.LINKS] || [];
-      // Return sorted with newest first
-      return links.sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+    async getImages() {
+      const result = await chrome.storage.local.get(STORAGE_KEYS.IMAGES);
+      const images = result[STORAGE_KEYS.IMAGES] || [];
+      return images.sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
     },
 
-    async saveLinks(links) {
-      await chrome.storage.local.set({ [STORAGE_KEYS.LINKS]: links });
-      await this.updateBadge(links);
-      return links;
+    async saveImages(images) {
+      await chrome.storage.local.set({ [STORAGE_KEYS.IMAGES]: images });
+      await this.updateBadge(images);
+      return images;
     },
 
-    async addLink({ url, title }) {
-      if (!url) throw new Error('URL cannot be empty');
-      const cleanUrl = normalizeUrl(url);
-      const links = await this.getLinks();
+    async addImage(item) {
+      if (!item || !item.url) throw new Error('Image URL cannot be empty');
+      const images = await this.getImages();
 
-      // Check if URL already exists
-      const existingIndex = links.findIndex(l => l.url.toLowerCase() === cleanUrl.toLowerCase());
+      const existingIndex = images.findIndex(img => img.url.toLowerCase() === item.url.toLowerCase());
       if (existingIndex !== -1) {
-        return { item: links[existingIndex], isDuplicate: true };
+        return { item: images[existingIndex], isDuplicate: true };
       }
 
-      const domain = extractDomain(cleanUrl);
-      const newLink = {
-        id: genId(),
-        url: cleanUrl,
-        title: (title || cleanUrl).trim(),
-        domain: domain || cleanUrl,
+      const newImage = {
+        id: item.id || genId('img_'),
+        url: item.url,
+        alt: item.alt || '',
+        width: item.width || 0,
+        height: item.height || 0,
+        aspectRatio: item.aspectRatio || (item.height ? item.width / item.height : 1),
+        format: item.format || 'IMG',
+        pageTitle: item.pageTitle || '',
+        pageUrl: item.pageUrl || '',
         addedAt: Date.now(),
         status: 'pending', // 'pending' | 'sent' | 'failed'
         sentAt: null,
         errorMessage: null
       };
 
-      links.unshift(newLink);
-      await this.saveLinks(links);
-      return { item: newLink, isDuplicate: false };
+      images.unshift(newImage);
+      await this.saveImages(images);
+      return { item: newImage, isDuplicate: false };
     },
 
-    async addBulkUrls(rawText) {
-      if (!rawText) return { added: 0, duplicates: 0, items: [] };
-      const lines = rawText.split(/[\r\n]+/).map(l => l.trim()).filter(Boolean);
-      const links = await this.getLinks();
-      const existingMap = new Set(links.map(l => l.url.toLowerCase()));
+    async addBulkImages(items) {
+      if (!items || !items.length) return { added: 0, duplicates: 0, items: [] };
+      const images = await this.getImages();
+      const existingMap = new Set(images.map(img => img.url.toLowerCase()));
 
       let addedCount = 0;
       let duplicateCount = 0;
       const newItems = [];
 
-      for (const line of lines) {
-        const clean = normalizeUrl(line);
-        if (!clean) continue;
-        if (existingMap.has(clean.toLowerCase())) {
+      for (const raw of items) {
+        if (!raw || !raw.url) continue;
+        const cleanUrl = raw.url.trim();
+        if (existingMap.has(cleanUrl.toLowerCase())) {
           duplicateCount++;
           continue;
         }
 
-        const domain = extractDomain(clean);
-        const item = {
-          id: genId(),
-          url: clean,
-          title: clean,
-          domain: domain || clean,
+        const newImg = {
+          id: raw.id || genId('img_'),
+          url: cleanUrl,
+          alt: raw.alt || '',
+          width: raw.width || 0,
+          height: raw.height || 0,
+          aspectRatio: raw.aspectRatio || (raw.height ? raw.width / raw.height : 1),
+          format: raw.format || 'IMG',
+          pageTitle: raw.pageTitle || '',
+          pageUrl: raw.pageUrl || '',
           addedAt: Date.now(),
           status: 'pending',
           sentAt: null,
           errorMessage: null
         };
-        links.unshift(item);
-        existingMap.add(clean.toLowerCase());
-        newItems.push(item);
+
+        images.unshift(newImg);
+        existingMap.add(cleanUrl.toLowerCase());
+        newItems.push(newImg);
         addedCount++;
       }
 
       if (addedCount > 0) {
-        await this.saveLinks(links);
+        await this.saveImages(images);
       }
 
       return { added: addedCount, duplicates: duplicateCount, items: newItems };
     },
 
-    async updateLink(id, updates) {
-      const links = await this.getLinks();
-      const index = links.findIndex(l => l.id === id);
+    async updateImage(id, updates) {
+      const images = await this.getImages();
+      const index = images.findIndex(img => img.id === id);
       if (index === -1) return null;
 
-      links[index] = { ...links[index], ...updates };
-      await this.saveLinks(links);
-      return links[index];
+      images[index] = { ...images[index], ...updates };
+      await this.saveImages(images);
+      return images[index];
     },
 
     async markStatus(id, status, errorMessage = null) {
-      return await this.updateLink(id, {
+      return await this.updateImage(id, {
         status,
         sentAt: status === 'sent' ? Date.now() : null,
         errorMessage: errorMessage || null
       });
     },
 
-    async deleteLink(id) {
-      const links = await this.getLinks();
-      const filtered = links.filter(l => l.id !== id);
-      await this.saveLinks(filtered);
+    async deleteImage(id) {
+      const images = await this.getImages();
+      const filtered = images.filter(img => img.id !== id);
+      await this.saveImages(filtered);
     },
 
-    async deleteLinks(ids) {
+    async deleteImages(ids) {
       const idSet = new Set(ids);
-      const links = await this.getLinks();
-      const filtered = links.filter(l => !idSet.has(l.id));
-      await this.saveLinks(filtered);
+      const images = await this.getImages();
+      const filtered = images.filter(img => !idSet.has(img.id));
+      await this.saveImages(filtered);
     },
 
-    async clearSentLinks() {
-      const links = await this.getLinks();
-      const remaining = links.filter(l => l.status !== 'sent');
-      await this.saveLinks(remaining);
+    async clearSentImages() {
+      const images = await this.getImages();
+      const remaining = images.filter(img => img.status !== 'sent');
+      await this.saveImages(remaining);
       return remaining;
     },
 
-    async clearAllLinks() {
-      await this.saveLinks([]);
+    async clearAllImages() {
+      await this.saveImages([]);
     },
 
-    async updateBadge(providedLinks) {
+    async updateBadge(providedImages) {
       try {
         if (!chrome.action) return;
-        const links = providedLinks || await this.getLinks();
-        const unsentCount = links.filter(l => l.status === 'pending' || l.status === 'failed').length;
+        const images = providedImages || await this.getImages();
+        const unsentCount = images.filter(img => img.status === 'pending' || img.status === 'failed').length;
 
         if (unsentCount > 0) {
           await chrome.action.setBadgeText({ text: String(unsentCount) });
-          await chrome.action.setBadgeBackgroundColor({ color: '#2AABEE' }); // Telegram Blue
+          await chrome.action.setBadgeBackgroundColor({ color: '#2AABEE' });
         } else {
           await chrome.action.setBadgeText({ text: '' });
         }
@@ -323,5 +297,7 @@
     }
   };
 
-  root.LinkStorage = LinkStorage;
+  root.ImageStorage = ImageStorage;
+  // Aliased for compatibility
+  root.LinkStorage = ImageStorage;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

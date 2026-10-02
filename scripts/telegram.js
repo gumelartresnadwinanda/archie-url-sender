@@ -1,34 +1,42 @@
 /**
- * Telegram Bot API Service for Bulk Link Sender
- * Handles single message bubble dispatches, test pings, and sequential queue sending.
+ * Telegram Bot API Service for Bulk Image Sender
+ * Supports sending photos via sendPhoto, sending albums via sendMediaGroup,
+ * document fallback via sendDocument, connection testing, and rate limiting.
  */
 
 (function (root) {
   const TelegramService = {
     validateToken(token) {
       if (!token || typeof token !== 'string') return false;
-      // Basic Telegram Bot Token format: 123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ
       return /^\d{8,12}:[A-Za-z0-9_-]{30,50}$/.test(token.trim());
     },
 
     validateChatId(chatId) {
       if (!chatId) return false;
       const str = String(chatId).trim();
-      // User ID (positive number), Group ID (negative number), or Channel username (@channelname)
       return /^(-?\d+|@[a-zA-Z0-9_]{5,})$/.test(str);
     },
 
-    formatMessage(linkItem, settings = {}) {
-      const format = settings.messageFormat || 'url_only';
-      const cleanUrl = linkItem.url || '';
-      const cleanTitle = (linkItem.title || '').trim();
+    formatCaption(imageItem, settings = {}) {
+      const format = settings.captionFormat || 'title_and_url';
+      const cleanUrl = imageItem.url || '';
+      const cleanTitle = (imageItem.alt || imageItem.title || imageItem.pageTitle || '').trim();
+      const dims = (imageItem.width && imageItem.height) ? `[${imageItem.width}×${imageItem.height}]` : '';
 
-      if (format === 'title_and_url') {
-        if (cleanTitle && cleanTitle.toLowerCase() !== cleanUrl.toLowerCase()) {
-          return `${cleanTitle}\n${cleanUrl}`;
-        }
+      switch (format) {
+        case 'none':
+          return '';
+        case 'title_only':
+          return cleanTitle ? `${cleanTitle} ${dims}`.trim() : dims;
+        case 'url_only':
+          return cleanUrl;
+        case 'title_and_url':
+        default:
+          if (cleanTitle && cleanTitle.toLowerCase() !== cleanUrl.toLowerCase()) {
+            return `${cleanTitle} ${dims}\n${cleanUrl}`.trim();
+          }
+          return `${dims}\n${cleanUrl}`.trim();
       }
-      return cleanUrl;
     },
 
     async getMe(botToken) {
@@ -57,23 +65,18 @@
       const cleanToken = (botToken || '').trim();
       const cleanChatId = (chatId || '').trim();
 
-      if (!cleanToken) {
-        return { success: false, error: 'Bot token cannot be empty.' };
-      }
-      if (!cleanChatId) {
-        return { success: false, error: 'Chat ID cannot be empty.' };
-      }
+      if (!cleanToken) return { success: false, error: 'Bot token cannot be empty.' };
+      if (!cleanChatId) return { success: false, error: 'Chat ID cannot be empty.' };
 
-      // Step 1: Verify token with getMe
+      // Verify token
       const meResult = await this.getMe(cleanToken);
       if (!meResult.success) {
         return { success: false, error: `Bot Token check failed: ${meResult.error}` };
       }
 
-      // Step 2: Send test ping message
       const botName = meResult.bot.first_name || meResult.bot.username || 'Bot';
       const topicNote = topicId ? ` (Topic ID: ${topicId})` : '';
-      const testText = `🤖 *Bulk Link Sender connected!* \n\nYour bot (@${meResult.bot.username || botName}) is successfully linked${topicNote}. Links will be sent here as separate bubbles.`;
+      const testText = `🖼️ *Bulk Image Sender connected!*\n\nYour bot (@${meResult.bot.username || botName}) is successfully linked${topicNote}. Selected images will be delivered here directly.`;
 
       const payload = {
         chat_id: cleanChatId,
@@ -106,9 +109,9 @@
           if (data.description && data.description.includes('chat not found')) {
             hint = ' Hint: Have you started a chat with this bot first in Telegram? Press /start with your bot.';
           } else if (data.description && (data.description.includes('message thread not found') || data.description.includes('TOPIC_ID_INVALID'))) {
-            hint = ' Hint: The specified Topic ID does not exist in this supergroup or the group does not have topics enabled.';
+            hint = ' Hint: The specified Topic ID does not exist in this supergroup.';
           } else if (data.description && data.description.includes('Forbidden: bot was blocked')) {
-            hint = ' Hint: You may have blocked the bot in Telegram. Unblock the bot and try again.';
+            hint = ' Hint: Unblock the bot in Telegram and try again.';
           }
           return { success: false, error: `${data.description || 'Failed to send message.'}${hint}` };
         }
@@ -117,7 +120,10 @@
       }
     },
 
-    async sendSingleBubble(botToken, chatId, linkItem, settings = {}) {
+    /**
+     * Send a single image to Telegram using sendPhoto (with fallback to sendDocument for SVGs or unhandled formats)
+     */
+    async sendSingleImage(botToken, chatId, imageItem, settings = {}) {
       const cleanToken = (botToken || '').trim();
       const cleanChatId = (chatId || '').trim();
 
@@ -125,17 +131,27 @@
         return { success: false, error: 'Missing Bot Token or Chat ID in settings.' };
       }
 
-      const text = this.formatMessage(linkItem, settings);
-      if (!text) {
-        return { success: false, error: 'Empty message text.' };
+      const imageUrl = imageItem.url;
+      if (!imageUrl) {
+        return { success: false, error: 'Empty image URL.' };
       }
+
+      const caption = this.formatCaption(imageItem, settings);
+      const isSvg = (imageItem.format === 'SVG' || imageUrl.toLowerCase().includes('.svg'));
+      const sendAsDoc = Boolean(settings.sendAsDocument) || isSvg;
+
+      const endpoint = sendAsDoc ? 'sendDocument' : 'sendPhoto';
+      const payloadKey = sendAsDoc ? 'document' : 'photo';
 
       const payload = {
         chat_id: cleanChatId,
-        text: text,
-        disable_web_page_preview: Boolean(settings.disablePreview),
+        [payloadKey]: imageUrl,
         disable_notification: Boolean(settings.silentNotification)
       };
+
+      if (caption) {
+        payload.caption = caption.substring(0, 1024); // Telegram caption limit
+      }
 
       const threadId = settings.topicId ? parseInt(String(settings.topicId).trim(), 10) : null;
       if (threadId && !isNaN(threadId)) {
@@ -143,7 +159,7 @@
       }
 
       try {
-        const response = await fetch(`https://api.telegram.org/bot${cleanToken}/sendMessage`, {
+        const response = await fetch(`https://api.telegram.org/bot${cleanToken}/${endpoint}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
@@ -156,8 +172,13 @@
             messageId: data.result.message_id
           };
         } else {
-          let errDesc = data.description || 'Telegram API rejected message';
-          // Rate limit indicator
+          // If sendPhoto failed because Telegram couldn't fetch/process image URL directly,
+          // try falling back to sending as standard message or document if not already tried
+          if (endpoint === 'sendPhoto' && data.description && (data.description.includes('wrong file') || data.description.includes('PHOTO_INVALID'))) {
+            return await this.sendSingleImage(botToken, chatId, imageItem, { ...settings, sendAsDocument: true });
+          }
+
+          let errDesc = data.description || 'Telegram API rejected image';
           if (data.parameters && data.parameters.retry_after) {
             errDesc += ` (Rate limited. Retry after ${data.parameters.retry_after}s)`;
           }
@@ -172,6 +193,59 @@
           success: false,
           error: `Network error: ${err.message || err}`
         };
+      }
+    },
+
+    /**
+     * Send multiple images as a media group (album) - up to 10 photos per group
+     */
+    async sendMediaGroup(botToken, chatId, imageItems, settings = {}) {
+      const cleanToken = (botToken || '').trim();
+      const cleanChatId = (chatId || '').trim();
+
+      if (!cleanToken || !cleanChatId) {
+        return { success: false, error: 'Missing Bot Token or Chat ID in settings.' };
+      }
+
+      const media = imageItems.slice(0, 10).map((item, index) => {
+        const entry = {
+          type: 'photo',
+          media: item.url
+        };
+        // Add caption only to first item in album
+        if (index === 0) {
+          const cap = this.formatCaption(item, settings);
+          if (cap) entry.caption = cap.substring(0, 1024);
+        }
+        return entry;
+      });
+
+      const payload = {
+        chat_id: cleanChatId,
+        media: media,
+        disable_notification: Boolean(settings.silentNotification)
+      };
+
+      const threadId = settings.topicId ? parseInt(String(settings.topicId).trim(), 10) : null;
+      if (threadId && !isNaN(threadId)) {
+        payload.message_thread_id = threadId;
+      }
+
+      try {
+        const response = await fetch(`https://api.telegram.org/bot${cleanToken}/sendMediaGroup`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        const data = await response.json();
+        if (data.ok) {
+          return { success: true, count: data.result.length };
+        } else {
+          return { success: false, error: data.description || 'Failed to send album' };
+        }
+      } catch (err) {
+        return { success: false, error: `Network error: ${err.message || err}` };
       }
     },
 
