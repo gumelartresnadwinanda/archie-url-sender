@@ -857,11 +857,31 @@ body {
 .profile-item-info {
   display: flex;
   flex-direction: column;
+  gap: 2px;
+}
+
+.profile-name-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .profile-item-name {
   font-size: 12px;
   font-weight: 600;
+  color: var(--text-primary);
+}
+
+.active-badge {
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  background-color: var(--accent-telegram-dim);
+  color: var(--accent-telegram);
+  border: 1px solid rgba(42, 171, 238, 0.3);
+  padding: 1px 5px;
+  border-radius: 3px;
+  line-height: 1.2;
 }
 
 .profile-item-detail {

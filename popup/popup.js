@@ -552,8 +552,14 @@ document.addEventListener('DOMContentLoaded', () => {
             <img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.alt || 'Image')}" class="image-card-thumb" loading="lazy">
           </div>
           <div class="image-card-actions">
-            <button class="card-action-btn btn-preview" title="Zoom Preview" data-id="${img.id}">🔍 Zoom</button>
-            <button class="card-action-btn btn-send-single" title="Send this image" data-id="${img.id}">✈️ Send</button>
+            <button class="card-action-btn btn-preview" title="Zoom Preview" data-id="${img.id}">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+              <span>Zoom</span>
+            </button>
+            <button class="card-action-btn btn-send-single" title="Send this image" data-id="${img.id}">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M21.6 3.4a1.8 1.8 0 0 0-1.9-.3L2.8 10.4c-.9.4-1 1.6-.2 2.1l4.8 2.5 1.9 5.8c.2.6.9 1 1.5.8.5-.1.8-.4 1-.8l2.6-3.2 4.9 3.6c.7.5 1.7.2 2-.6l3.5-15.6c.2-.8-.2-1.4-.7-1.6z"/></svg>
+              <span>Send</span>
+            </button>
           </div>
           <div class="image-card-footer">
             <div class="image-card-title" title="${escapeHtml(img.alt || img.url)}">${escapeHtml(img.alt || img.url)}</div>
@@ -749,7 +755,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
       row.innerHTML = `
         <div class="profile-item-info">
-          <span class="profile-item-name">${escapeHtml(p.name)} ${isAct ? '⭐ (Active)' : ''}</span>
+          <div class="profile-name-line">
+            <span class="profile-item-name">${escapeHtml(p.name)}</span>
+            ${isAct ? '<span class="active-badge">Active</span>' : ''}
+          </div>
           <span class="profile-item-detail">${p.chatId ? `Chat: ${escapeHtml(p.chatId)}` : 'No Chat ID'}</span>
         </div>
         <div class="profile-item-actions">

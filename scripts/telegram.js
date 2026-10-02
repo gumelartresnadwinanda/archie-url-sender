@@ -76,7 +76,7 @@
 
       const botName = meResult.bot.first_name || meResult.bot.username || 'Bot';
       const topicNote = topicId ? ` (Topic ID: ${topicId})` : '';
-      const testText = `🖼️ *Bulk Image Sender connected!*\n\nYour bot (@${meResult.bot.username || botName}) is successfully linked${topicNote}. Selected images will be delivered here directly.`;
+      const testText = `*Bulk Image Sender connected!*\n\nYour bot (@${meResult.bot.username || botName}) is successfully linked${topicNote}. Selected images will be delivered here directly.`;
 
       const payload = {
         chat_id: cleanChatId,
