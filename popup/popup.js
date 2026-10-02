@@ -534,37 +534,41 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // ─── Render UI ─────────────────────────────────────────────────────────────
   function render() {
-    const filtered = getFilteredImages();
-    const totalCount = tabImages.length;
-    const pendingCount = tabImages.filter(img => img.status === 'pending' || img.status === 'failed').length;
-    const sentCount = tabImages.filter(img => img.status === 'sent').length;
+    try {
+      const filtered = getFilteredImages();
+      const totalCount = tabImages.length;
+      const pendingCount = tabImages.filter(img => img.status === 'pending' || img.status === 'failed').length;
+      const sentCount = tabImages.filter(img => img.status === 'sent').length;
 
-    // Counters
-    unsentBadgeText.textContent = `${pendingCount} unsent image${pendingCount === 1 ? '' : 's'}`;
-    countAll.textContent = totalCount;
-    countPending.textContent = pendingCount;
-    countSent.textContent = sentCount;
-    totalCounter.textContent = `${totalCount} total images`;
-    showingCountText.textContent = `${filtered.length} / ${totalCount} images`;
+      // Counters
+      if (unsentBadgeText) unsentBadgeText.textContent = `${totalCount} images (${pendingCount} unsent)`;
+      if (countAll) countAll.textContent = totalCount;
+      if (countPending) countPending.textContent = pendingCount;
+      if (countSent) countSent.textContent = sentCount;
+      if (totalCounter) totalCounter.textContent = `${totalCount} total images`;
+      if (showingCountText) showingCountText.textContent = `${filtered.length} / ${totalCount} images`;
 
-    // Select All checkbox
-    const visibleSelectedCount = filtered.filter(img => selectedIds.has(img.id)).length;
-    selectAllCheckbox.checked = filtered.length > 0 && visibleSelectedCount === filtered.length;
-    selectAllCheckbox.indeterminate = visibleSelectedCount > 0 && visibleSelectedCount < filtered.length;
+      // Select All checkbox
+      const visibleSelectedCount = filtered.filter(img => selectedIds.has(img.id)).length;
+      if (selectAllCheckbox) {
+        selectAllCheckbox.checked = filtered.length > 0 && visibleSelectedCount === filtered.length;
+        selectAllCheckbox.indeterminate = visibleSelectedCount > 0 && visibleSelectedCount < filtered.length;
+      }
 
-    // Send Button Text
-    const selectedCount = selectedIds.size;
-    if (selectedCount > 0) {
-      sendAllBtnText.textContent = `Send Selected to Telegram (${selectedCount})`;
-      selectionBar.classList.remove('hidden');
-      selectedCountText.textContent = `${selectedCount} selected`;
-    } else {
-      sendAllBtnText.textContent = `Send Filtered to Telegram (${filtered.length})`;
-      selectionBar.classList.add('hidden');
-    }
+      // Send Button Text
+      const selectedCount = selectedIds.size;
+      if (selectedCount > 0) {
+        if (sendAllBtnText) sendAllBtnText.textContent = `Send Selected to Telegram (${selectedCount})`;
+        if (selectionBar) selectionBar.classList.remove('hidden');
+        if (selectedCountText) selectedCountText.textContent = `${selectedCount} selected`;
+      } else {
+        if (sendAllBtnText) sendAllBtnText.textContent = `Send Filtered to Telegram (${filtered.length})`;
+        if (selectionBar) selectionBar.classList.add('hidden');
+      }
 
-    // Grid rendering
-    imageGrid.innerHTML = '';
+      // Grid rendering
+      if (!imageGrid) return;
+      imageGrid.innerHTML = '';
 
     if (totalCount === 0) {
       emptyState.classList.remove('hidden');
@@ -658,6 +662,9 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     imageGrid.appendChild(fragment);
+    } catch (err) {
+      console.error('Render error:', err);
+    }
   }
 
   function toggleSelection(id, explicit) {
