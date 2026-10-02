@@ -442,6 +442,45 @@ body {
   gap: 6px;
 }
 
+/* View Mode Segmented Control */
+.view-mode-toggle {
+  display: inline-flex;
+  background: var(--bg-input);
+  border-radius: var(--radius-sm);
+  padding: 2px;
+  border: 1px solid var(--border-color);
+  gap: 1px;
+}
+
+.view-mode-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: all var(--duration-fast) var(--ease-spring);
+}
+
+.view-mode-btn:hover {
+  color: var(--text-secondary);
+}
+
+.view-mode-btn:active {
+  transform: scale(0.95);
+}
+
+.view-mode-btn.active {
+  background: var(--bg-card);
+  color: var(--accent-telegram);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.25);
+}
+
 .link-btn {
   background: transparent;
   border: none;
@@ -516,6 +555,80 @@ body {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 12px;
+  transition: all var(--duration-normal) var(--ease-spring);
+}
+
+/* 1-Column Large Image View */
+.image-grid.view-large {
+  grid-template-columns: 1fr;
+  gap: 16px;
+  max-width: 580px;
+  margin: 0 auto;
+}
+
+.image-grid.view-large .image-card {
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.image-grid.view-large .image-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-md);
+}
+
+.image-grid.view-large .image-card-thumb-wrap {
+  height: 320px;
+  background-size: 18px 18px;
+}
+
+.image-grid.view-large .image-card-thumb {
+  max-height: 300px;
+}
+
+.image-grid.view-large .image-card-checkbox-wrap {
+  top: 10px;
+  left: 10px;
+  padding: 5px;
+  border-radius: var(--radius-sm);
+}
+
+.image-grid.view-large .image-card-checkbox {
+  width: 18px;
+  height: 18px;
+}
+
+.image-grid.view-large .image-badge-dims {
+  top: 10px;
+  right: 10px;
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+}
+
+.image-grid.view-large .image-card-footer {
+  padding: 10px 14px;
+  gap: 4px;
+}
+
+.image-grid.view-large .image-card-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.image-grid.view-large .image-card-meta {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.image-grid.view-large .image-card-actions {
+  bottom: 46px;
+  gap: 8px;
+}
+
+.image-grid.view-large .card-action-btn {
+  padding: 6px 12px;
+  font-size: 11px;
+  border-radius: var(--radius-sm);
 }
 
 /* Image Card */

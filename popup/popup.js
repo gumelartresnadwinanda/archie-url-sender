@@ -8,6 +8,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let tabImages = [];
   let selectedIds = new Set();
   let currentFilter = 'all'; // 'all' | 'pending' | 'sent'
+  let viewMode = 'grid'; // 'grid' (3 columns) | 'large' (1 column)
   let searchQuery = '';
   let minWidth = 0;
   let minHeight = 0;
@@ -36,6 +37,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnDeselectAll = document.getElementById('btnDeselectAll');
   const filterTabs = document.querySelectorAll('.mini-tab');
   const searchInput = document.getElementById('searchInput');
+  const btnViewGrid = document.getElementById('btnViewGrid');
+  const btnViewLarge = document.getElementById('btnViewLarge');
 
   // Floating Selection Bar
   const selectionBar = document.getElementById('selectionBar');
@@ -157,6 +160,25 @@ document.addEventListener('DOMContentLoaded', () => {
       searchInput.addEventListener('input', (e) => {
         searchQuery = e.target.value.trim();
         render();
+      });
+    }
+
+    // View Mode Toggle (3 Grid vs 1 Large)
+    if (btnViewGrid) {
+      btnViewGrid.addEventListener('click', () => {
+        viewMode = 'grid';
+        btnViewGrid.classList.add('active');
+        if (btnViewLarge) btnViewLarge.classList.remove('active');
+        if (imageGrid) imageGrid.classList.remove('view-large');
+      });
+    }
+
+    if (btnViewLarge) {
+      btnViewLarge.addEventListener('click', () => {
+        viewMode = 'large';
+        btnViewLarge.classList.add('active');
+        if (btnViewGrid) btnViewGrid.classList.remove('active');
+        if (imageGrid) imageGrid.classList.add('view-large');
       });
     }
 
@@ -547,6 +569,11 @@ document.addEventListener('DOMContentLoaded', () => {
       if (emptyState) emptyState.classList.add('hidden');
       if (noMatchState) noMatchState.classList.add('hidden');
       imageGrid.classList.remove('hidden');
+      if (viewMode === 'large') {
+        imageGrid.classList.add('view-large');
+      } else {
+        imageGrid.classList.remove('view-large');
+      }
 
       const fragment = document.createDocumentFragment();
 
