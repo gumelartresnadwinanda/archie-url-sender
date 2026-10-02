@@ -496,11 +496,17 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         <div class="profile-card-footer">
           <button class="btn btn-secondary btn-sm btn-edit-profile" data-id="${p.id}">Edit</button>
+          <button class="btn btn-secondary btn-sm btn-dup-profile" data-id="${p.id}" title="Duplicate profile">Duplicate</button>
           ${profiles.length > 1 ? `<button class="btn btn-danger btn-sm btn-delete-profile" data-id="${p.id}">Delete</button>` : ''}
         </div>
       `;
 
       card.querySelector('.btn-edit-profile').addEventListener('click', () => openProfileModal(p.id));
+      card.querySelector('.btn-dup-profile').addEventListener('click', async () => {
+        const dup = await ImageStorage.duplicateProfile(p.id);
+        await loadData();
+        showAlert(`Duplicated profile as "${dup.name}"`, 'success');
+      });
 
       const btnSetAct = card.querySelector('.btn-set-active');
       if (btnSetAct) {

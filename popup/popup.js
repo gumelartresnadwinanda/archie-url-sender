@@ -754,11 +754,18 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
         <div class="profile-item-actions">
           <button class="btn btn-secondary btn-sm btn-edit-p" data-id="${p.id}">Edit</button>
+          <button class="btn btn-secondary btn-sm btn-dup-p" data-id="${p.id}" title="Duplicate profile">Duplicate</button>
           ${profiles.length > 1 ? `<button class="btn btn-danger btn-sm btn-del-p" data-id="${p.id}">Delete</button>` : ''}
         </div>
       `;
 
       row.querySelector('.btn-edit-p').addEventListener('click', () => openProfileEdit(p.id));
+      row.querySelector('.btn-dup-p').addEventListener('click', async () => {
+        const dup = await ImageStorage.duplicateProfile(p.id);
+        await loadProfiles();
+        showAlert(`Duplicated profile as "${dup.name}"`, 'success');
+      });
+
       if (profiles.length > 1) {
         row.querySelector('.btn-del-p').addEventListener('click', async () => {
           if (confirm(`Delete profile "${p.name}"?`)) {

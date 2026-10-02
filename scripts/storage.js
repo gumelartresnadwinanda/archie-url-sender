@@ -120,6 +120,28 @@
       return profiles[index];
     },
 
+    async duplicateProfile(id) {
+      const profiles = await this.getProfiles();
+      const target = profiles.find(p => p.id === id);
+      if (!target) return null;
+
+      const duplicated = makeDefaultProfile({
+        name: `${target.name || 'Profile'} (Copy)`,
+        botToken: target.botToken || '',
+        chatId: target.chatId || '',
+        topicId: target.topicId || '',
+        delayMs: target.delayMs || 600,
+        captionFormat: target.captionFormat || 'title_and_url',
+        sendMode: target.sendMode || 'individual',
+        sendAsDocument: Boolean(target.sendAsDocument),
+        silentNotification: Boolean(target.silentNotification)
+      });
+
+      profiles.push(duplicated);
+      await this.saveProfiles(profiles);
+      return duplicated;
+    },
+
     async deleteProfile(id) {
       const profiles = await this.getProfiles();
       if (profiles.length <= 1) {
