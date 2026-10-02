@@ -30,23 +30,10 @@
           </svg>
           <span id="scanBtnLabel">Scan Tab</span>
         </button>
-        <button id="btnToggleManualAdd" class="icon-btn" title="Add Image URL Manually">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="12" y1="5" x2="12" y2="19"></line>
-            <line x1="5" y1="12" x2="19" y2="12"></line>
-          </svg>
-        </button>
         <button id="btnToggleSettings" class="icon-btn" title="Telegram Profiles &amp; Settings">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-          </svg>
-        </button>
-        <button id="btnOpenManager" class="icon-btn" title="Open Full Manager in Tab">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-            <polyline points="15 3 21 3 21 9"></polyline>
-            <line x1="10" y1="14" x2="21" y2="3"></line>
           </svg>
         </button>
       </div>
@@ -55,12 +42,13 @@
     <!-- Notification Alert Banner -->
     <div id="alertBanner" class="alert-banner hidden"></div>
 
-    <!-- Hidden elements kept for compatibility -->
+    <!-- Hidden elements kept for JS compatibility -->
     <div id="activeTabTitle" class="hidden"></div>
     <div id="activeTabUrl" class="hidden"></div>
     <div id="countAll" class="hidden">0</div>
     <div id="countPending" class="hidden">0</div>
     <div id="countSent" class="hidden">0</div>
+    <div id="totalCounter" class="hidden">0</div>
 
     <!-- Compact Dimension Sliders & Filter Strip -->
     <section class="filter-strip">
@@ -86,21 +74,13 @@
 
       <!-- Quick Action Controls Row -->
       <div class="filter-actions-row">
-        <div class="presets-row">
-          <button class="preset-pill active" data-preset="all">All</button>
-          <button class="preset-pill" data-preset="icons-excluded">&gt;100px</button>
-          <button class="preset-pill" data-preset="medium">&gt;400px</button>
-          <button class="preset-pill" data-preset="hd">&gt;1080px (HD)</button>
-          <button class="preset-pill reset" id="btnResetSliders">Reset</button>
+        <div class="filter-tabs-mini">
+          <button class="mini-tab active" data-filter="all">All</button>
+          <button class="mini-tab" data-filter="pending">Unsent</button>
+          <button class="mini-tab" data-filter="sent">Sent</button>
         </div>
-
-        <div class="filter-right-controls">
-          <div class="filter-tabs-mini">
-            <button class="mini-tab active" data-filter="all">All</button>
-            <button class="mini-tab" data-filter="pending">Unsent</button>
-            <button class="mini-tab" data-filter="sent">Sent</button>
-          </div>
-          <input type="text" id="searchInput" placeholder="Search..." class="search-input-mini">
+        <div class="search-wrap-mini">
+          <input type="text" id="searchInput" placeholder="Search by name / format..." class="search-input-mini">
         </div>
       </div>
     </section>
@@ -142,14 +122,14 @@
       <div id="emptyState" class="empty-state hidden">
         <div class="empty-icon">🖼️</div>
         <h3>No images detected on this page</h3>
-        <p>Click <strong>"Scan Tab"</strong> above to extract images, or add URLs manually.</p>
+        <p>Click <strong>"Scan Tab"</strong> above to extract images.</p>
       </div>
 
       <!-- Filter Empty State -->
       <div id="noMatchState" class="empty-state hidden">
         <div class="empty-icon">🔍</div>
         <h3>No matching images</h3>
-        <p>Try lowering the <strong>Width / Height sliders</strong> or click <strong>Reset</strong>.</p>
+        <p>Drag the <strong>Width / Height sliders</strong> back to 0 to view all images.</p>
       </div>
     </main>
 
@@ -172,20 +152,6 @@
         </button>
       </div>
     </footer>
-
-    <!-- Manual Add Drawer -->
-    <section id="manualAddDrawer" class="manual-add-drawer hidden">
-      <div class="drawer-header">
-        <h3>Add Image URLs Manually</h3>
-        <button id="btnCloseManualAdd" class="icon-btn-sm" title="Close">&times;</button>
-      </div>
-      <div class="input-group">
-        <textarea id="manualInputUrls" rows="3" placeholder="Paste Image URL(s) - one per line" class="form-input form-textarea"></textarea>
-      </div>
-      <div class="drawer-actions">
-        <button id="btnAddManualLink" class="btn btn-primary btn-sm">Add to Gallery</button>
-      </div>
-    </section>
 
     <!-- Settings / Profiles Drawer -->
     <section id="settingsDrawer" class="settings-drawer hidden">
