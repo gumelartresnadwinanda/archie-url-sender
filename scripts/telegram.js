@@ -138,7 +138,11 @@
 
       // If sendOnlyUrl is enabled, send as clean text message containing the URL / caption
       if (settings.sendOnlyUrl) {
-        const text = this.formatCaption(imageItem, settings) || imageUrl;
+        let textUrl = imageUrl;
+        if (imageUrl.startsWith('blob:') && imageItem.pageUrl) {
+          textUrl = imageItem.pageUrl;
+        }
+        const text = this.formatCaption({ ...imageItem, url: textUrl }, settings) || textUrl;
         const payload = {
           chat_id: cleanChatId,
           text: text,
@@ -189,7 +193,7 @@
 
       const caption = this.formatCaption(imageItem, settings);
       const isSvg = (imageItem.format === 'SVG' || imageUrl.toLowerCase().includes('.svg'));
-      const isVideo = (imageItem.type === 'video' || /\.(mp4|webm|mov|m4v|mkv|ogv|avi)(\?.*)?$/i.test(imageUrl));
+      const isVideo = (imageItem.type === 'video' || imageUrl.startsWith('blob:') || /\.(mp4|webm|mov|m4v|mkv|ogv|avi)(\?.*)?$/i.test(imageUrl));
       const sendAsDoc = Boolean(settings.sendAsDocument) || isSvg;
 
       let endpoint = 'sendPhoto';
@@ -203,6 +207,64 @@
         payloadKey = 'video';
       }
 
+      const threadId = settings.topicId ? parseInt(String(settings.topicId).trim(), 10) : null;
+
+      // For local in-memory blob: and data: URLs, upload raw bytes using FormData
+      if (imageUrl.startsWith('blob:') || imageUrl.startsWith('data:')) {
+        try {
+          const res = await fetch(imageUrl);
+          const blobData = await res.blob();
+
+          const formData = new FormData();
+          formData.append('chat_id', cleanChatId);
+          if (threadId && !isNaN(threadId)) {
+            formData.append('message_thread_id', threadId);
+          }
+          if (settings.silentNotification) {
+            formData.append('disable_notification', 'true');
+          }
+          if (caption) {
+            formData.append('caption', caption.substring(0, 1024));
+          }
+
+          const mime = blobData.type || (isVideo ? 'video/mp4' : 'image/jpeg');
+          const ext = isVideo ? (mime.includes('webm') ? 'webm' : 'mp4') : (mime.includes('png') ? 'png' : 'jpg');
+          const filename = `media_${Date.now()}.${ext}`;
+
+          formData.append(payloadKey, blobData, filename);
+
+          const response = await fetch(`https://api.telegram.org/bot${cleanToken}/${endpoint}`, {
+            method: 'POST',
+            body: formData
+          });
+
+          const data = await response.json();
+          if (data.ok) {
+            return {
+              success: true,
+              messageId: data.result.message_id
+            };
+          } else {
+            if ((endpoint === 'sendPhoto' || endpoint === 'sendVideo') && !sendAsDoc) {
+              return await this.sendSingleImage(botToken, chatId, imageItem, { ...settings, sendAsDocument: true });
+            }
+            return {
+              success: false,
+              error: data.description || 'Telegram API rejected media upload'
+            };
+          }
+        } catch (err) {
+          // If blob cannot be read directly (e.g. MediaSource buffer or revoked), fallback to poster
+          if (imageItem.poster && imageItem.poster !== imageUrl) {
+            return await this.sendSingleImage(botToken, chatId, { ...imageItem, url: imageItem.poster, type: 'image' }, settings);
+          }
+          return {
+            success: false,
+            error: `Could not process blob video: ${err.message || err}`
+          };
+        }
+      }
+
       const payload = {
         chat_id: cleanChatId,
         [payloadKey]: imageUrl,
@@ -213,7 +275,6 @@
         payload.caption = caption.substring(0, 1024); // Telegram caption limit
       }
 
-      const threadId = settings.topicId ? parseInt(String(settings.topicId).trim(), 10) : null;
       if (threadId && !isNaN(threadId)) {
         payload.message_thread_id = threadId;
       }

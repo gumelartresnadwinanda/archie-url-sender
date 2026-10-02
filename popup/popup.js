@@ -429,15 +429,23 @@ document.addEventListener('DOMContentLoaded', () => {
             let clean = url.trim();
             if (clean.startsWith('//')) clean = window.location.protocol + clean;
             try {
-              const absUrl = new URL(clean, baseUrl).href;
-              if (!absUrl.startsWith('http://') && !absUrl.startsWith('https://') && !absUrl.startsWith('data:image/') && !absUrl.startsWith('data:video/')) {
+              let absUrl = clean;
+              if (!clean.startsWith('blob:') && !clean.startsWith('data:')) {
+                absUrl = new URL(clean, baseUrl).href;
+              }
+
+              const isHttp = absUrl.startsWith('http://') || absUrl.startsWith('https://');
+              const isData = absUrl.startsWith('data:image/') || absUrl.startsWith('data:video/');
+              const isBlob = absUrl.startsWith('blob:');
+
+              if (!isHttp && !isData && !isBlob) {
                 return;
               }
               const w = meta.width || 0;
               const h = meta.height || 0;
               if (w === 1 && h === 1) return; // Skip 1x1 tracking pixels
 
-              const isVideo = meta.type === 'video' || VIDEO_EXT_REGEX.test(absUrl);
+              const isVideo = meta.type === 'video' || isBlob || VIDEO_EXT_REGEX.test(absUrl);
 
               if (map.has(absUrl)) {
                 const ex = map.get(absUrl);
@@ -452,7 +460,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
               let format = isVideo ? 'VIDEO' : 'IMG';
               try {
-                if (absUrl.startsWith('data:')) {
+                if (isBlob) {
+                  format = 'BLOB/VID';
+                } else if (absUrl.startsWith('data:')) {
                   const match = absUrl.match(/^data:(?:image|video)\/([a-zA-Z0-9+]+);/);
                   format = match ? match[1].toUpperCase() : (isVideo ? 'VIDEO' : 'DATA');
                 } else {
@@ -511,26 +521,52 @@ document.addEventListener('DOMContentLoaded', () => {
             });
           } catch {}
 
-          // 2. Scan <video> and <source> elements
+          // 2. Scan <video> and <source> elements (including Video.js .vjs-tech, Plyr, JWPlayer, DPlayer, etc.)
           try {
-            document.querySelectorAll('video').forEach(vid => {
-              const w = vid.videoWidth || vid.clientWidth || 0;
-              const h = vid.videoHeight || vid.clientHeight || 0;
-              const poster = vid.poster || '';
-              const alt = vid.title || vid.getAttribute('aria-label') || 'Video Clip';
+            document.querySelectorAll('video, .vjs-tech, [data-vjs-player] video').forEach(vid => {
+              const w = vid.videoWidth || vid.clientWidth || parseInt(vid.getAttribute('width'), 10) || 0;
+              const h = vid.videoHeight || vid.clientHeight || parseInt(vid.getAttribute('height'), 10) || 0;
+              
+              // Find poster (on video tag or parent player container like Video.js .vjs-poster)
+              let poster = vid.poster || vid.getAttribute('poster') || '';
+              if (!poster) {
+                const playerContainer = vid.closest('.video-js, .plyr, .dplayer, [class*="player"]');
+                if (playerContainer) {
+                  const posterDiv = playerContainer.querySelector('.vjs-poster, [class*="poster"]');
+                  if (posterDiv) {
+                    const bg = posterDiv.style?.backgroundImage || window.getComputedStyle(posterDiv).backgroundImage;
+                    if (bg && bg !== 'none' && bg.includes('url(')) {
+                      const match = bg.match(/url\(['"]?(.*?)['"]?\)/i);
+                      if (match && match[1]) poster = match[1];
+                    }
+                  }
+                }
+              }
+
+              const alt = vid.title || vid.getAttribute('aria-label') || pageTitle || 'Video Clip';
 
               if (poster) {
                 add(poster, { width: w, height: h, alt: `${alt} (Poster)` });
               }
 
-              if (vid.currentSrc) {
-                add(vid.currentSrc, { width: w, height: h, alt, type: 'video', poster });
-              } else if (vid.src) {
-                add(vid.src, { width: w, height: h, alt, type: 'video', poster });
+              // Check all possible video URL sources on the element
+              const sources = [
+                vid.currentSrc,
+                vid.src,
+                vid.getAttribute('src'),
+                vid.dataset?.src,
+                vid.dataset?.url,
+                vid.dataset?.original,
+                vid.dataset?.mp4,
+                vid.dataset?.hls
+              ];
+
+              for (const s of sources) {
+                if (s) add(s, { width: w, height: h, alt, type: 'video', poster });
               }
 
               vid.querySelectorAll('source').forEach(s => {
-                const src = s.getAttribute('src');
+                const src = s.getAttribute('src') || s.src || s.dataset?.src;
                 if (src) {
                   add(src, { width: w, height: h, alt, type: 'video', poster });
                 }
