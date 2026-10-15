@@ -58,7 +58,27 @@
         return '';
       }
 
-      return `${prefix}${baseCaption}${postfix}`.trim();
+      let result = baseCaption;
+
+      if (prefix) {
+        if (result) {
+          const needsSpace = !prefix.endsWith(' ') && !prefix.endsWith('\n') && !result.startsWith(' ') && !result.startsWith('\n');
+          result = `${prefix}${needsSpace ? ' ' : ''}${result}`;
+        } else {
+          result = prefix;
+        }
+      }
+
+      if (postfix) {
+        if (result) {
+          const needsSpace = !result.endsWith(' ') && !result.endsWith('\n') && !postfix.startsWith(' ') && !postfix.startsWith('\n');
+          result = `${result}${needsSpace ? ' ' : ''}${postfix}`;
+        } else {
+          result = postfix;
+        }
+      }
+
+      return result.trim();
     },
 
     async getMe(botToken) {
