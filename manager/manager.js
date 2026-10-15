@@ -62,6 +62,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const mgrProfSendMode = document.getElementById('mgrProfSendMode');
   const mgrProfDelay = document.getElementById('mgrProfDelay');
   const mgrProfFormat = document.getElementById('mgrProfFormat');
+  const mgrProfPrefix = document.getElementById('mgrProfPrefix');
+  const mgrProfPostfix = document.getElementById('mgrProfPostfix');
   const mgrProfSilent = document.getElementById('mgrProfSilent');
   const mgrProfDoc = document.getElementById('mgrProfDoc');
   const mgrProfSendOnlyUrl = document.getElementById('mgrProfSendOnlyUrl');
@@ -402,6 +404,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         sendMode: mgrProfSendMode.value,
         delayMs: parseInt(mgrProfDelay.value, 10) || 600,
         captionFormat: mgrProfFormat.value,
+        prefixText: mgrProfPrefix.value || '',
+        postfixText: mgrProfPostfix.value || '',
         silentNotification: mgrProfSilent.checked,
         sendAsDocument: mgrProfDoc.checked,
         sendOnlyUrl: mgrProfSendOnlyUrl.checked,
@@ -504,6 +508,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             <span>Delay:</span>
             <strong>${p.delayMs || 600} ms</strong>
           </div>
+          ${p.prefixText ? `<div class="profile-detail-row"><span>Prefix:</span><strong>${escapeHtml(p.prefixText)}</strong></div>` : ''}
+          ${p.postfixText ? `<div class="profile-detail-row"><span>Postfix:</span><strong>${escapeHtml(p.postfixText)}</strong></div>` : ''}
         </div>
 
         <div class="profile-card-footer">
@@ -558,6 +564,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     mgrProfSendMode.value = p ? (p.sendMode || 'individual') : 'individual';
     mgrProfDelay.value = p ? (p.delayMs || 600) : 600;
     mgrProfFormat.value = p ? (p.captionFormat || 'title_and_url') : 'title_and_url';
+    mgrProfPrefix.value = p ? (p.prefixText || '') : '';
+    mgrProfPostfix.value = p ? (p.postfixText || '') : '';
     mgrProfSilent.checked = p ? Boolean(p.silentNotification) : false;
     mgrProfDoc.checked = p ? Boolean(p.sendAsDocument) : false;
     mgrProfSendOnlyUrl.checked = p ? Boolean(p.sendOnlyUrl) : false;

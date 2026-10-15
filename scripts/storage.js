@@ -14,6 +14,8 @@
   const DEFAULT_PROFILE_SETTINGS = {
     delayMs: 600,
     captionFormat: 'title_and_url',
+    prefixText: '',
+    postfixText: '',
     sendMode: 'individual', // 'individual' | 'album'
     sendAsDocument: false,
     sendOnlyUrl: false,
@@ -61,6 +63,12 @@
         }
         await chrome.storage.local.set({ [STORAGE_KEYS.PROFILES]: profiles });
         await chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_PROFILE_ID]: profiles[0].id });
+      } else {
+        // Ensure all loaded profiles have latest default fields
+        profiles = profiles.map(p => ({
+          ...DEFAULT_PROFILE_SETTINGS,
+          ...p
+        }));
       }
 
       return profiles;
@@ -104,6 +112,8 @@
         topicId: data.topicId || '',
         delayMs: data.delayMs || 600,
         captionFormat: data.captionFormat || 'title_and_url',
+        prefixText: data.prefixText != null ? String(data.prefixText) : '',
+        postfixText: data.postfixText != null ? String(data.postfixText) : '',
         sendMode: data.sendMode || 'individual',
         sendAsDocument: Boolean(data.sendAsDocument),
         sendOnlyUrl: Boolean(data.sendOnlyUrl),
@@ -136,6 +146,8 @@
         topicId: target.topicId || '',
         delayMs: target.delayMs || 600,
         captionFormat: target.captionFormat || 'title_and_url',
+        prefixText: target.prefixText || '',
+        postfixText: target.postfixText || '',
         sendMode: target.sendMode || 'individual',
         sendAsDocument: Boolean(target.sendAsDocument),
         sendOnlyUrl: Boolean(target.sendOnlyUrl),

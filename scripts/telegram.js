@@ -23,20 +23,42 @@
       const cleanTitle = (imageItem.alt || imageItem.title || imageItem.pageTitle || '').trim();
       const dims = (imageItem.width && imageItem.height) ? `[${imageItem.width}×${imageItem.height}]` : '';
 
+      let baseCaption = '';
       switch (format) {
         case 'none':
-          return '';
+          baseCaption = '';
+          break;
         case 'title_only':
-          return cleanTitle ? `${cleanTitle} ${dims}`.trim() : dims;
+          baseCaption = cleanTitle ? `${cleanTitle} ${dims}`.trim() : dims;
+          break;
         case 'url_only':
-          return cleanUrl;
+          baseCaption = cleanUrl;
+          break;
         case 'title_and_url':
         default:
           if (cleanTitle && cleanTitle.toLowerCase() !== cleanUrl.toLowerCase()) {
-            return `${cleanTitle} ${dims}\n${cleanUrl}`.trim();
+            baseCaption = `${cleanTitle} ${dims}\n${cleanUrl}`.trim();
+          } else {
+            baseCaption = `${dims}\n${cleanUrl}`.trim();
           }
-          return `${dims}\n${cleanUrl}`.trim();
+          break;
       }
+
+      // In sendOnlyUrl mode, if format was none but URL exists, use cleanUrl as the base
+      if (!baseCaption && settings.sendOnlyUrl && cleanUrl) {
+        baseCaption = cleanUrl;
+      }
+
+      const rawPrefix = settings.prefixText != null ? String(settings.prefixText) : '';
+      const rawPostfix = settings.postfixText != null ? String(settings.postfixText) : '';
+      const prefix = rawPrefix.replace(/\\n/g, '\n');
+      const postfix = rawPostfix.replace(/\\n/g, '\n');
+
+      if (!baseCaption && !prefix && !postfix) {
+        return '';
+      }
+
+      return `${prefix}${baseCaption}${postfix}`.trim();
     },
 
     async getMe(botToken) {

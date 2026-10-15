@@ -77,6 +77,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const editSendMode = document.getElementById('editSendMode');
   const editDelay = document.getElementById('editDelay');
   const editFormat = document.getElementById('editFormat');
+  const editPrefix = document.getElementById('editPrefix');
+  const editPostfix = document.getElementById('editPostfix');
   const editSilentNotification = document.getElementById('editSilentNotification');
   const editSendAsDocument = document.getElementById('editSendAsDocument');
   const editSendOnlyUrl = document.getElementById('editSendOnlyUrl');
@@ -895,6 +897,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (editSendMode) editSendMode.value = p ? (p.sendMode || 'individual') : 'individual';
     if (editDelay) editDelay.value = p ? (p.delayMs || 600) : 600;
     if (editFormat) editFormat.value = p ? (p.captionFormat || 'title_and_url') : 'title_and_url';
+    if (editPrefix) editPrefix.value = p ? (p.prefixText || '') : '';
+    if (editPostfix) editPostfix.value = p ? (p.postfixText || '') : '';
     if (editSilentNotification) editSilentNotification.checked = p ? Boolean(p.silentNotification) : false;
     if (editSendAsDocument) editSendAsDocument.checked = p ? Boolean(p.sendAsDocument) : false;
     if (editSendOnlyUrl) editSendOnlyUrl.checked = p ? Boolean(p.sendOnlyUrl) : false;
@@ -945,6 +949,8 @@ document.addEventListener('DOMContentLoaded', () => {
       sendMode: editSendMode?.value || 'individual',
       delayMs: parseInt(editDelay?.value || 600, 10) || 600,
       captionFormat: editFormat?.value || 'title_and_url',
+      prefixText: editPrefix?.value || '',
+      postfixText: editPostfix?.value || '',
       silentNotification: editSilentNotification?.checked || false,
       sendAsDocument: editSendAsDocument?.checked || false,
       sendOnlyUrl: editSendOnlyUrl?.checked || false,
