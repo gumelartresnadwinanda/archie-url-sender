@@ -1,5 +1,5 @@
 /**
- * Bulk Image Sender - Dashboard & Manager Script
+ * Archie URL Sender manager script
  * Provides complete management of image queues, profiles, imports, and dispatching.
  */
 
@@ -44,6 +44,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Import View
   const importTextarea = document.getElementById('importTextarea');
+  const importKind = document.getElementById('importKind');
   const btnExecuteImport = document.getElementById('btnExecuteImport');
   const importSummaryCard = document.getElementById('importSummaryCard');
 
@@ -139,7 +140,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     statPending.textContent = pending;
     statSent.textContent = sent;
     sidebarPendingBadge.textContent = pending;
-    mgrFooterCount.textContent = `${total} total image${total === 1 ? '' : 's'}`;
+    mgrFooterCount.textContent = `${total} total URL${total === 1 ? '' : 's'}`;
   }
 
   // ─── Profiles Dropdown ─────────────────────────────────────────────────────
@@ -187,7 +188,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Selection Strip
     if (selectedIds.size > 0) {
       mgrSelectionStrip.classList.remove('hidden');
-      mgrSelectedCount.textContent = `${selectedIds.size} images selected`;
+      mgrSelectedCount.textContent = `${selectedIds.size} URLs selected`;
     } else {
       mgrSelectionStrip.classList.add('hidden');
     }
@@ -209,15 +210,18 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     filtered.forEach(img => {
       const tr = document.createElement('tr');
-      const isHd = (img.width >= 1080 || img.height >= 1080);
-      const dimsLabel = (img.width && img.height) ? `${img.width} × ${img.height}` : (img.format || 'IMG');
+      const isLink = img.kind === 'link';
+      const isHd = !isLink && (img.width >= 1080 || img.height >= 1080);
+      const dimsLabel = isLink ? 'Page link' : ((img.width && img.height) ? `${img.width} × ${img.height}` : 'Image URL');
+      let preview = '<span class="table-link-preview">LINK</span>';
+      if (!isLink) preview = `<img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.alt || '')}" class="table-thumb-preview" data-id="${img.id}">`;
 
       tr.innerHTML = `
         <td class="col-cb">
           <input type="checkbox" class="mgr-row-cb" ${selectedIds.has(img.id) ? 'checked' : ''} data-id="${img.id}">
         </td>
         <td class="col-thumb">
-          <img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.alt || '')}" class="table-thumb-preview" data-id="${img.id}">
+          ${preview}
         </td>
         <td class="col-info">
           <div class="table-image-info">
@@ -247,7 +251,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       });
 
       // Preview click
-      tr.querySelector('.table-thumb-preview').addEventListener('click', () => openLightbox(img));
+      const previewImage = tr.querySelector('.table-thumb-preview');
+      if (previewImage) previewImage.addEventListener('click', () => openLightbox(img));
 
       // Send single
       tr.querySelector('.btn-tbl-send').addEventListener('click', async () => {
@@ -311,33 +316,33 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Send Selected
     btnMgrSendSelected.addEventListener('click', async () => {
       if (selectedIds.size === 0) return;
-      startBulkSend(Array.from(selectedIds), `Sending ${selectedIds.size} images`);
+      startBulkSend(Array.from(selectedIds), `Sending ${selectedIds.size} URLs`);
     });
 
     // Send All Unsent
     btnManagerSendAll.addEventListener('click', async () => {
       const pending = allImages.filter(img => img.status === 'pending' || img.status === 'failed');
       if (pending.length === 0) {
-        showAlert('No unsent images to send.', 'info');
+        showAlert('No unsent URLs to send.', 'info');
         return;
       }
-      startBulkSend(pending.map(img => img.id), `Sending ${pending.length} unsent images`);
+      startBulkSend(pending.map(img => img.id), `Sending ${pending.length} unsent URLs`);
     });
 
     // Clear Actions
     btnMgrClearSent.addEventListener('click', async () => {
       await ImageStorage.clearSentImages();
       allImages = await ImageStorage.getImages();
-      showAlert('Cleared sent images from queue.', 'info');
+      showAlert('Cleared sent URLs from queue.', 'info');
       renderTable();
     });
 
     btnMgrClearAll.addEventListener('click', async () => {
-      if (confirm('Are you sure you want to clear all images?')) {
+      if (confirm('Are you sure you want to clear all URLs?')) {
         await ImageStorage.clearAllImages();
         allImages = [];
         selectedIds.clear();
-        showAlert('All images cleared.', 'info');
+        showAlert('All URLs cleared.', 'info');
         renderTable();
       }
     });
@@ -346,14 +351,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     btnExecuteImport.addEventListener('click', async () => {
       const text = importTextarea.value.trim();
       if (!text) {
-        showAlert('Paste at least one image URL.', 'error');
+        showAlert('Paste at least one URL.', 'error');
         return;
       }
 
       const lines = text.split(/[\r\n]+/).map(l => l.trim()).filter(Boolean);
+      const kind = importKind?.value === 'image' ? 'image' : 'link';
       const items = lines.map(url => ({
+        kind,
         url,
-        alt: 'Imported Image',
+        alt: kind === 'image' ? 'Imported image URL' : 'Imported page link',
         pageTitle: 'Manual Bulk Import'
       }));
 
@@ -362,9 +369,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       importTextarea.value = '';
 
       importSummaryCard.classList.remove('hidden');
-      importSummaryCard.textContent = `Successfully imported ${res.added} new image(s). ${res.duplicates} duplicates skipped.`;
+      importSummaryCard.textContent = `Imported ${res.added} new URL(s). ${res.duplicates} duplicates skipped.`;
       renderTable();
-      showAlert(`Imported ${res.added} image(s).`, 'success');
+      showAlert(`Imported ${res.added} URL(s).`, 'success');
     });
 
     // Profiles Modal
@@ -407,8 +414,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         prefixText: mgrProfPrefix.value || '',
         postfixText: mgrProfPostfix.value || '',
         silentNotification: mgrProfSilent.checked,
-        sendAsDocument: mgrProfDoc.checked,
-        sendOnlyUrl: mgrProfSendOnlyUrl.checked,
+        sendAsDocument: false,
+        sendOnlyUrl: true,
         disableLinkPreview: mgrProfDisableLinkPreview?.checked || false
       };
 
@@ -444,12 +451,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       return;
     }
 
-    showAlert(`Sending ${img.alt || 'image'} to Telegram...`, 'info');
-    const result = await TelegramService.sendSingleImage(activeProfile.botToken, activeProfile.chatId, img, activeProfile);
+    showAlert(`Sending ${img.alt || 'URL'} to Telegram...`, 'info');
+    const result = await TelegramService.sendSingleImage(activeProfile.botToken, activeProfile.chatId, img, { ...activeProfile, sendOnlyUrl: true });
     if (result.success) {
       await ImageStorage.markStatus(img.id, 'sent');
       allImages = await ImageStorage.getImages();
-      showAlert('Image sent to Telegram!', 'success');
+      showAlert('URL sent to Telegram.', 'success');
       renderTable();
     } else {
       await ImageStorage.markStatus(img.id, 'failed', result.error);
@@ -502,7 +509,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           </div>
           <div class="profile-detail-row">
             <span>Send Mode:</span>
-            <strong>${p.sendMode === 'album' ? 'Albums (10/msg)' : 'Individual'}</strong>
+            <strong>${p.sendMode === 'album' ? 'URL batches (10/msg)' : 'Individual URLs'}</strong>
           </div>
           <div class="profile-detail-row">
             <span>Delay:</span>

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Bulk Image Sender to Telegram",
-  "version": "1.0.0",
-  "description": "Extract all images from the active webpage, preview & filter by size using interactive sliders, and send selected images to Telegram.",
+  "name": "Archie URL Sender",
+  "version": "1.1.0",
+  "description": "Choose page links or image URLs, queue them, and send the URLs to Telegram.",
   "icons": {
     "16": "icons/icon-16.png",
     "48": "icons/icon-48.png",
@@ -15,7 +15,7 @@
       "48": "icons/icon-48.png",
       "128": "icons/icon-128.png"
     },
-    "default_title": "Bulk Image Sender to Telegram"
+    "default_title": "Archie URL Sender"
   },
   "background": {
     "scripts": [
@@ -27,7 +27,7 @@
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "bulk-image-sender@local",
+      "id": "archie-url-sender@local",
       "strict_min_version": "109.0"
     }
   },
@@ -53,7 +53,7 @@
         "default": "Alt+Shift+I",
         "mac": "Alt+Shift+I"
       },
-      "description": "Scan and queue images from active tab"
+      "description": "Capture from the active tab"
     }
   }
 }

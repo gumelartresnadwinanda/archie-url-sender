@@ -1,5 +1,5 @@
 /**
- * Image Extractor for Bulk Image Sender
+ * Image URL extractor for Archie URL Sender
  * Self-contained DOM extraction logic for web images.
  */
 

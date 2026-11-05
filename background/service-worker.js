@@ -1,5 +1,5 @@
 /**
- * Background Service Worker for Bulk Image Sender (Manifest V3)
+ * Background service worker for Archie URL Sender (Manifest V3)
  * Handles Context Menus, Keyboard Shortcuts, Background Bulk Sending, and Notifications.
  */
 
@@ -8,7 +8,8 @@ if (typeof importScripts === 'function') {
 }
 
 const CONTEXT_MENU_IDS = {
-  PAGE: 'bis_scan_page',
+  PAGE_IMAGES: 'bis_scan_page',
+  PAGE_LINK: 'bis_add_page_link',
   IMAGE: 'bis_add_image',
   LINK: 'bis_add_link'
 };
@@ -17,20 +18,26 @@ const CONTEXT_MENU_IDS = {
 chrome.runtime.onInstalled.addListener(async () => {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
-      id: CONTEXT_MENU_IDS.PAGE,
-      title: 'Scan all images on this page',
+      id: CONTEXT_MENU_IDS.PAGE_LINK,
+      title: 'Queue this page link',
+      contexts: ['page']
+    });
+
+    chrome.contextMenus.create({
+      id: CONTEXT_MENU_IDS.PAGE_IMAGES,
+      title: 'Collect image URLs from this page',
       contexts: ['page']
     });
 
     chrome.contextMenus.create({
       id: CONTEXT_MENU_IDS.IMAGE,
-      title: 'Send this image to Telegram queue',
+      title: 'Queue this image URL',
       contexts: ['image']
     });
 
     chrome.contextMenus.create({
       id: CONTEXT_MENU_IDS.LINK,
-      title: 'Grab linked image to Telegram queue',
+      title: 'Queue this linked image URL',
       contexts: ['link']
     });
   });
@@ -40,11 +47,20 @@ chrome.runtime.onInstalled.addListener(async () => {
 
 // Handle Context Menus
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId === CONTEXT_MENU_IDS.IMAGE && info.srcUrl) {
+  if (info.menuItemId === CONTEXT_MENU_IDS.PAGE_LINK && tab?.url) {
+    await ImageStorage.addImage({
+      kind: 'link',
+      url: tab.url,
+      alt: tab.title || tab.url,
+      pageTitle: tab.title || '',
+      pageUrl: tab.url,
+      format: 'LINK'
+    });
+  } else if (info.menuItemId === CONTEXT_MENU_IDS.IMAGE && info.srcUrl) {
     await handleAddSingleImage(info.srcUrl, tab?.title || 'Selected Image', tab?.url);
   } else if (info.menuItemId === CONTEXT_MENU_IDS.LINK && info.linkUrl) {
     await handleAddSingleImage(info.linkUrl, info.selectionText || tab?.title || 'Linked Image', tab?.url);
-  } else if (info.menuItemId === CONTEXT_MENU_IDS.PAGE && tab?.id) {
+  } else if (info.menuItemId === CONTEXT_MENU_IDS.PAGE_IMAGES && tab?.id) {
     await scanTabImages(tab.id);
   }
 });
@@ -75,7 +91,7 @@ async function handleAddSingleImage(url, title, pageUrl) {
     chrome.notifications.create({
       type: 'basic',
       iconUrl: 'icons/icon-128.png',
-      title: result.isDuplicate ? 'Already in Queue' : 'Image Saved!',
+      title: result.isDuplicate ? 'Already in Queue' : 'Image URL Queued',
       message: msg
     });
   } catch (err) {
@@ -97,8 +113,8 @@ async function scanTabImages(tabId) {
       chrome.notifications.create({
         type: 'basic',
         iconUrl: 'icons/icon-128.png',
-        title: 'Page Images Scanned',
-        message: `Found ${images.length} images (${saveResult.added} new added, ${saveResult.duplicates} existing).`
+        title: 'Image URLs Collected',
+        message: `Found ${images.length} image URLs (${saveResult.added} new, ${saveResult.duplicates} existing).`
       });
     }
   } catch (err) {
@@ -139,7 +155,7 @@ function stopKeepAlive() {
 // Background Bulk Sending Runner
 async function runBackgroundSend(targetIds, title) {
   if (isSending) return;
-  const profile = await ImageStorage.getActiveProfile();
+  let profile = await ImageStorage.getActiveProfile();
   if (!profile || !profile.botToken || !profile.chatId) {
     chrome.notifications.create({
       type: 'basic',
@@ -150,6 +166,9 @@ async function runBackgroundSend(targetIds, title) {
     return;
   }
 
+  // This extension queues URLs. Image entries stay image URLs and are not uploaded as files.
+  profile = { ...profile, sendOnlyUrl: true };
+
   const images = await ImageStorage.getImages();
   const targetItems = images.filter(img => targetIds.includes(img.id));
 
@@ -159,7 +178,7 @@ async function runBackgroundSend(targetIds, title) {
   abortSend = false;
   sendStatus = {
     active: true,
-    title: title || 'Sending Images',
+    title: title || 'Sending URLs',
     currentIdx: 0,
     total: targetItems.length,
     successCount: 0,
@@ -278,12 +297,12 @@ async function runBackgroundSend(targetIds, title) {
 
     const msg = abortSend
       ? `Queue paused (${sendStatus.successCount} sent, ${sendStatus.failCount} failed).`
-      : `Bulk image send complete: ${sendStatus.successCount} sent, ${sendStatus.failCount} failed.`;
+      : `URL send complete: ${sendStatus.successCount} sent, ${sendStatus.failCount} failed.`;
 
     chrome.notifications.create({
       type: 'basic',
       iconUrl: 'icons/icon-128.png',
-      title: 'Image Send Finished',
+      title: 'URL Send Finished',
       message: msg
     });
   }

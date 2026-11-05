@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Bulk Image Sender - Dashboard &amp; Manager</title>
+  <title>Archie URL Sender - Manager</title>
   <link rel="stylesheet" href="manager.css">
 </head>
 <body>
@@ -13,8 +13,8 @@
       <div class="sidebar-brand">
         <img src="../icons/icon-48.png" alt="Logo" class="brand-logo">
         <div>
-          <h2 class="brand-title">Bulk Image Sender</h2>
-          <span class="brand-version">v1.0.0 • Telegram Queue</span>
+          <h2 class="brand-title">Archie URL Sender</h2>
+          <span class="brand-version">v1.1.0 • Telegram Queue</span>
         </div>
       </div>
 
@@ -25,7 +25,7 @@
             <circle cx="8.5" cy="8.5" r="1.5"></circle>
             <polyline points="21 15 16 10 5 21"></polyline>
           </svg>
-          <span>Image Queue</span>
+          <span>URL Queue</span>
           <span id="sidebarPendingBadge" class="badge-pill">0</span>
         </button>
 
@@ -67,7 +67,7 @@
         <!-- Stat Cards -->
         <div class="stats-grid">
           <div class="stat-card">
-            <span class="stat-label">Total Images</span>
+            <span class="stat-label">Queued URLs</span>
             <span class="stat-value" id="statTotal">0</span>
           </div>
           <div class="stat-card pending">
@@ -105,16 +105,16 @@
               <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M21.6 3.4a1.8 1.8 0 0 0-1.9-.3L2.8 10.4c-.9.4-1 1.6-.2 2.1l4.8 2.5 1.9 5.8c.2.6.9 1 1.5.8.5-.1.8-.4 1-.8l2.6-3.2 4.9 3.6c.7.5 1.7.2 2-.6l3.5-15.6c.2-.8-.2-1.4-.7-1.6z"/>
               </svg>
-              <span>Send Unsent</span>
+              <span>Send unsent URLs</span>
             </button>
           </div>
         </div>
 
         <!-- Selection Action Strip -->
         <div id="mgrSelectionStrip" class="selection-strip hidden">
-          <span id="mgrSelectedCount">0 images selected</span>
+          <span id="mgrSelectedCount">0 URLs selected</span>
           <div class="selection-strip-actions">
-            <button id="btnMgrSendSelected" class="btn btn-sm btn-telegram">Send Selected</button>
+            <button id="btnMgrSendSelected" class="btn btn-sm btn-telegram">Send selected URLs</button>
             <button id="btnMgrDeleteSelected" class="btn btn-sm btn-danger">Delete Selected</button>
           </div>
         </div>
@@ -128,8 +128,8 @@
                   <input type="checkbox" id="mgrSelectAllCheckbox">
                 </th>
                 <th class="col-thumb">Preview</th>
-                <th class="col-info">Image Info</th>
-                <th class="col-dims">Dimensions</th>
+                <th class="col-info">URL</th>
+                <th class="col-dims">Type</th>
                 <th class="col-status">Status</th>
                 <th class="col-actions">Actions</th>
               </tr>
@@ -148,18 +148,18 @@
                 <polyline points="21 15 16 10 5 21"></polyline>
               </svg>
             </div>
-            <h3>No images in queue</h3>
-            <p>Use the popup on any webpage or the <strong>Bulk URL Import</strong> tab to add images.</p>
+            <h3>No URLs in queue</h3>
+            <p>Use the popup on any webpage or the <strong>Bulk URL Import</strong> tab.</p>
           </div>
         </div>
 
         <!-- Table Footer -->
         <div class="table-footer-bar">
           <div class="footer-left">
-            <span id="mgrFooterCount">0 total images</span>
+            <span id="mgrFooterCount">0 total URLs</span>
           </div>
           <div class="footer-right">
-            <button id="btnMgrClearSent" class="btn-text">Clear Sent Images</button>
+            <button id="btnMgrClearSent" class="btn-text">Clear Sent</button>
             <span class="dot-separator">•</span>
             <button id="btnMgrClearAll" class="btn-text text-danger">Clear All</button>
           </div>
@@ -169,14 +169,21 @@
       <!-- VIEW 2: BULK IMPORT VIEW -->
       <div id="import-view" class="view-panel">
         <div class="panel-header">
-          <h2>Bulk Image URL Import</h2>
-          <p class="panel-desc">Paste image URLs (one per line). They will be added to your queue and scanned for dimensions.</p>
+          <h2>Bulk URL Import</h2>
+          <p class="panel-desc">Choose the URL type, then paste one URL per line.</p>
         </div>
 
         <div class="import-card">
           <div class="form-group">
-            <label for="importTextarea">Image URLs (one per line)</label>
-            <textarea id="importTextarea" rows="10" placeholder="https://example.com/photo1.jpg&#10;https://example.com/banner.png&#10;https://example.com/artwork.webp" class="form-textarea code-font"></textarea>
+            <label for="importKind">URL type</label>
+            <select id="importKind" class="form-select">
+              <option value="link">Page links</option>
+              <option value="image">Image URLs</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="importTextarea">URLs (one per line)</label>
+            <textarea id="importTextarea" rows="10" placeholder="https://example.com/page&#10;https://example.com/another" class="form-textarea code-font"></textarea>
           </div>
 
           <div class="import-actions">
@@ -247,7 +254,7 @@
                   <label for="mgrProfSendMode">Send Mode</label>
                   <select id="mgrProfSendMode" class="form-select">
                     <option value="individual">Individual Photos (Separate Bubbles)</option>
-                    <option value="album">Photo Albums (Up to 10 per Bubble)</option>
+                    <option value="album">URL batches (Up to 10 per message)</option>
                   </select>
                 </div>
 
@@ -286,19 +293,8 @@
                 </label>
               </div>
 
-              <div class="form-group">
-                <label class="checkbox-row">
-                  <input type="checkbox" id="mgrProfDoc">
-                  <span>Send as Document (Uncompressed original file)</span>
-                </label>
-              </div>
-
-              <div class="form-group">
-                <label class="checkbox-row">
-                  <input type="checkbox" id="mgrProfSendOnlyUrl">
-                  <span>Send URL Only (Send link as text, without image)</span>
-                </label>
-              </div>
+              <input type="checkbox" id="mgrProfDoc" hidden>
+              <input type="checkbox" id="mgrProfSendOnlyUrl" checked hidden>
 
               <div class="form-group">
                 <label class="checkbox-row">

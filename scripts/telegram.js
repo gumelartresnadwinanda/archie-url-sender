@@ -1,5 +1,5 @@
 /**
- * Telegram Bot API Service for Bulk Image Sender
+ * Telegram Bot API service for Archie URL Sender
  * Supports sending photos via sendPhoto, sending albums via sendMediaGroup,
  * document fallback via sendDocument, connection testing, and rate limiting.
  */
@@ -118,7 +118,7 @@
 
       const botName = meResult.bot.first_name || meResult.bot.username || 'Bot';
       const topicNote = topicId ? ` (Topic ID: ${topicId})` : '';
-      const testText = `*Bulk Image Sender connected!*\n\nYour bot (@${meResult.bot.username || botName}) is successfully linked${topicNote}. Selected images will be delivered here directly.`;
+      const testText = `*Archie URL Sender connected*\n\nYour bot (@${meResult.bot.username || botName}) is linked${topicNote}. Selected URLs will be sent here.`;
 
       const payload = {
         chat_id: cleanChatId,

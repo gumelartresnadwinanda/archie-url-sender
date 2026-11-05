@@ -1,28 +1,20 @@
-# Bulk Image Sender to Telegram
+# Archie URL Sender
 
-A powerful, privacy-first browser extension (Manifest V3) that extracts all images from your active webpage, lets you filter by image dimensions using interactive sliders, and dispatches selected photos directly to Telegram (individually or as albums).
+A Manifest V3 browser extension for collecting page links or image URLs and sending those URLs to Telegram.
 
 ---
 
-## Key Features
+## What it does
 
-- **DOM Image Extraction**: Automatically scans and extracts images from `<img>` tags, `srcset`, `<picture>`, CSS background images, and direct image links.
-- **Interactive Dimension Sliders**:
-  - Drag the **Min Width** and **Min Height** sliders in real time to filter out thumbnails, tracking pixels, or icons.
-  - Quick preset buttons: `All`, `>100px`, `>400px`, `>1080px (HD)`, and `Reset`.
-- **Visual Image Gallery**:
-  - Responsive thumbnail cards with resolution badges (e.g. `1920 × 1080`), format indicators (`JPG`, `PNG`, `WEBP`, `SVG`), and delivery status.
-  - Lightbox zoom modal for full-resolution preview.
-- **Selective & Bulk Dispatch**:
-  - One-click "Select Filtered", "Select All Visible", or manual checkbox selection.
-  - Send individual photos, or batch photos into Telegram media albums (up to 10 photos per message).
-- **Multi-Profile Telegram Routing**:
-  - Support for multiple Telegram bots, destination chats/channels, and forum supergroup topics (`message_thread_id`).
-  - Switch target profiles seamlessly from the popup toolbar.
-- **Full Dashboard & Manager**:
-  - Full-page manager tab (`manager.html`) with bulk URL import, queue filtering, and profile configuration.
-- **Background Execution**:
-  - Long dispatch queues run reliably in the background service worker with progress notifications.
+- Choose **Page link** to queue the active page URL.
+- Choose **Image URLs** to collect image sources from the active page.
+- Filter image URLs by minimum width and height.
+- Preview image URLs before sending.
+- Send selected or filtered URLs as Telegram text messages.
+- Keep separate Telegram profiles for different bots, chats, and topics.
+- Manage both URL types from one queue and one installed extension.
+
+The extension sends URLs. It does not upload the image file itself.
 
 ---
 
@@ -33,7 +25,7 @@ A powerful, privacy-first browser extension (Manifest V3) that extracts all imag
 2. Navigate to `chrome://extensions/` (or `edge://extensions/`).
 3. Enable **Developer mode** in the top-right corner.
 4. Click **Load unpacked** in the top-left corner.
-5. Select the `bulk-image-sender` root folder.
+5. Select this repository's root folder.
 6. Pin the extension to your toolbar.
 
 ---

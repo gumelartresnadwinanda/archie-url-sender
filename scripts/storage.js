@@ -1,5 +1,5 @@
 /**
- * Storage management for Bulk Image Sender Chrome Extension.
+ * Storage management for the Archie URL Sender Chrome extension.
  * Works across Service Worker, Popup, and Manager page contexts.
  */
 
@@ -212,6 +212,7 @@
 
       const newImage = {
         id: item.id || genId('img_'),
+        kind: item.kind === 'link' ? 'link' : 'image',
         url: item.url,
         alt: item.alt || '',
         width: item.width || 0,
@@ -250,6 +251,7 @@
 
         const newImg = {
           id: raw.id || genId('img_'),
+          kind: raw.kind === 'link' ? 'link' : 'image',
           url: cleanUrl,
           alt: raw.alt || '',
           width: raw.width || 0,

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Bulk Image Sender - Dashboard & Manager Stylesheet
+   Archie URL Sender manager styles
    ========================================================================== */
 
 :root {
@@ -809,6 +809,58 @@ body {
   color: var(--text-primary);
 }
 
+/* Archie companion theme */
+:root {
+  --bg-main: #f8f4ed;
+  --bg-sidebar: #e9dece;
+  --bg-card: #fffdf9;
+  --bg-card-hover: #faf3e9;
+  --bg-input: #fffaf4;
+  --bg-table-row-hover: #faf3e9;
+  --accent-telegram: #792333;
+  --accent-telegram-hover: #641a29;
+  --accent-telegram-dim: #f2e2e4;
+  --accent-success: #2f6b45;
+  --accent-success-dim: #e5efe8;
+  --accent-danger: #972c3d;
+  --accent-danger-dim: #f6e1e4;
+  --accent-hd: #6d4b77;
+  --text-primary: #2b211c;
+  --text-secondary: #716359;
+  --text-muted: #98897c;
+  --border-color: #d8ccbd;
+  --border-light: #c0b09f;
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 9px;
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: 0 18px 44px rgba(75, 52, 38, 0.16);
+}
+body { font-family: Arial, Helvetica, sans-serif; background: var(--bg-main); }
+.sidebar { width: 230px; background: var(--bg-sidebar); border-color: #cbbcab; }
+.brand-title,
+.panel-header h2,
+.empty-state h3 { font-family: Georgia, "Times New Roman", serif; font-weight: 500; }
+.nav-item { min-height: 42px; border: 1px solid transparent; }
+.nav-item.active { background: #fffaf4; color: var(--accent-telegram); border-color: #cbbcab; box-shadow: none; }
+.main-content { background: var(--bg-main); }
+.stats-grid { gap: 0; border: 1px solid var(--border-color); background: var(--bg-card); }
+.stat-card { border: 0; border-right: 1px solid var(--border-color); border-radius: 0; box-shadow: none; }
+.stat-card:last-child { border-right: 0; }
+.table-header-bar,
+.table-wrapper,
+.panel-card { background: var(--bg-card); border-color: var(--border-color); box-shadow: none; }
+.manager-table th { background: #eee3d6; color: #584a40; }
+.manager-table tr:hover td { background: var(--bg-table-row-hover); }
+.search-input,
+select,
+input,
+textarea { background: var(--bg-input); color: var(--text-primary); border-color: var(--border-color); }
+.btn { min-height: 36px; border-radius: var(--radius-sm); box-shadow: none; }
+.btn-primary,
+.btn-telegram { background: var(--accent-telegram); color: #fffaf4; }
+
 .modal-body {
   padding: 20px;
   overflow-y: auto;
@@ -923,4 +975,17 @@ body {
 .empty-icon {
   font-size: 48px;
   margin-bottom: 12px;
+}
+.table-link-preview {
+  width: 48px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #e7edf4;
+  border: 1px solid #b9c9d8;
+  color: #1d4e79;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }

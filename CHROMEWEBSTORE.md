@@ -1,13 +1,13 @@
-# Chrome Web Store Metadata for Bulk Image Sender
+# Chrome Web Store Metadata for Archie URL Sender
 
 ## Extension Name
-Bulk Image Sender to Telegram
+Archie URL Sender
 
 ## Summary (Max 132 chars)
 Extract images from web pages, filter with interactive size sliders, and dispatch selected photos directly to Telegram.
 
 ## Detailed Description
-Bulk Image Sender to Telegram is a browser tool that scans any webpage for images, provides interactive sliders to filter images by width and height in real time, and sends your selected photos straight to Telegram chats, channels, or supergroup forum topics.
+Archie URL Sender collects a page link or image URLs from the current webpage, lets you review and filter the queue, and sends the selected URLs to Telegram chats, channels, or forum topics.
 
 ### Key Features:
 - **Instant Page Scan:** Detects images from img elements, srcset attributes, picture sources, CSS background images, and linked full-resolution photos.

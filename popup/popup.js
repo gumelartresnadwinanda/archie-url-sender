@@ -1,5 +1,5 @@
 /**
- * Bulk Image Sender - Popup Script
+ * Archie URL Sender popup script
  * User-triggered scanning, persistent image list across tab switches,
  * and reliable background dispatch via Service Worker.
  */
@@ -7,6 +7,7 @@
 document.addEventListener('DOMContentLoaded', () => {
   // ─── State ─────────────────────────────────────────────────────────────────
   let tabImages = [];
+  let captureMode = 'image';
   let selectedIds = new Set();
   let currentFilter = 'all'; // 'all' | 'pending' | 'sent'
   let viewMode = 'grid'; // 'grid' (3 columns) | 'large' (1 column)
@@ -24,12 +25,16 @@ document.addEventListener('DOMContentLoaded', () => {
   const alertBanner = document.getElementById('alertBanner');
   const btnScanTab = document.getElementById('btnScanTab');
   const scanBtnLabel = document.getElementById('scanBtnLabel');
+  const captureModeButtons = document.querySelectorAll('[data-capture-mode]');
+  const emptyStateTitle = document.getElementById('emptyStateTitle');
+  const emptyStateCopy = document.getElementById('emptyStateCopy');
 
   // Sliders
   const widthSlider = document.getElementById('widthSlider');
   const heightSlider = document.getElementById('heightSlider');
   const widthValueBadge = document.getElementById('widthValueBadge');
   const heightValueBadge = document.getElementById('heightValueBadge');
+  const btnToggleSizeFilters = document.getElementById('btnToggleSizeFilters');
   const showingCountText = document.getElementById('showingCountText');
 
   // Selection & Filters
@@ -110,9 +115,27 @@ document.addEventListener('DOMContentLoaded', () => {
   startApp();
 
   function bindEventListeners() {
+    captureModeButtons.forEach(button => {
+      button.addEventListener('click', async () => {
+        captureMode = button.dataset.captureMode === 'link' ? 'link' : 'image';
+        if (chrome.storage?.local) {
+          await chrome.storage.local.set({ unified_capture_mode: captureMode });
+        }
+        applyCaptureMode();
+        selectedIds.clear();
+        render();
+      });
+    });
+
     // 1. Dimension Sliders
     if (widthSlider) widthSlider.addEventListener('input', onSliderInput);
     if (heightSlider) heightSlider.addEventListener('input', onSliderInput);
+    if (btnToggleSizeFilters) {
+      btnToggleSizeFilters.addEventListener('click', () => {
+        const isOpen = document.body.classList.toggle('size-filters-open');
+        btnToggleSizeFilters.setAttribute('aria-expanded', String(isOpen));
+      });
+    }
 
     // 2. Selection Actions
     if (selectAllCheckbox) {
@@ -169,7 +192,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    // View Mode Toggle (3 Grid vs 1 Large)
+    // View mode toggle (grid vs one large item)
     if (btnViewGrid) {
       btnViewGrid.addEventListener('click', () => {
         viewMode = 'grid';
@@ -290,7 +313,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // 13. Background Dispatch Progress Listener
-    chrome.runtime.onMessage.addListener((message) => {
+    chrome.runtime?.onMessage?.addListener((message) => {
       if (message.type === 'BULK_SEND_PROGRESS' && message.status) {
         updateProgressUI(message.status);
       } else if (message.type === 'BULK_SEND_FINISHED') {
@@ -308,7 +331,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // 14. Live Storage Sync
-    chrome.storage.onChanged.addListener((changes, areaName) => {
+    chrome.storage?.onChanged?.addListener((changes, areaName) => {
       if (areaName === 'local' && changes.bis_images) {
         tabImages = changes.bis_images.newValue || [];
         render();
@@ -329,6 +352,33 @@ document.addEventListener('DOMContentLoaded', () => {
     if (heightValueBadge) heightValueBadge.textContent = minHeight > 0 ? `≥ ${minHeight} px` : 'All';
   }
 
+  function applyCaptureMode() {
+    document.body.dataset.captureMode = captureMode;
+    if (captureMode === 'link') {
+      document.body.classList.remove('size-filters-open');
+      btnToggleSizeFilters?.setAttribute('aria-expanded', 'false');
+    }
+    captureModeButtons.forEach(button => {
+      button.classList.toggle('active', button.dataset.captureMode === captureMode);
+      button.setAttribute('aria-pressed', String(button.dataset.captureMode === captureMode));
+    });
+
+    if (scanBtnLabel) scanBtnLabel.textContent = captureMode === 'link' ? 'Add page link' : 'Scan images';
+    if (searchInput) searchInput.placeholder = captureMode === 'link'
+      ? 'Search page links...'
+      : 'Search image URLs...';
+    if (btnScanTab) btnScanTab.title = captureMode === 'link'
+      ? 'Add the active page URL to the queue'
+      : 'Collect image URLs from the active page';
+
+    if (emptyStateTitle) emptyStateTitle.textContent = captureMode === 'link'
+      ? 'No page links queued'
+      : 'No image URLs queued';
+    if (emptyStateCopy) emptyStateCopy.innerHTML = captureMode === 'link'
+      ? 'Click <strong>Add page link</strong> to queue the active page URL.'
+      : 'Click <strong>Scan images</strong> to collect image URLs from this page.';
+  }
+
   // ─── Async App Init ────────────────────────────────────────────────────────
   async function startApp() {
     try {
@@ -343,6 +393,10 @@ document.addEventListener('DOMContentLoaded', () => {
           if (tabDomainBadge) tabDomainBadge.textContent = 'Active Tab';
         }
       }
+
+      const savedMode = await chrome.storage.local.get('unified_capture_mode');
+      captureMode = savedMode.unified_capture_mode === 'link' ? 'link' : 'image';
+      applyCaptureMode();
 
       // 2. Load Profiles
       await loadProfiles();
@@ -371,11 +425,26 @@ document.addEventListener('DOMContentLoaded', () => {
     activeTab = tab || null;
 
     if (!activeTab || !activeTab.id || !/^https?:\/\//i.test(activeTab.url)) {
-      showAlert('Open a standard webpage to scan images.', 'info');
+      showAlert('Open a standard webpage to capture a URL.', 'info');
       return;
     }
 
-    if (scanBtnLabel) scanBtnLabel.textContent = 'Scanning...';
+    if (captureMode === 'link') {
+      const result = await ImageStorage.addImage({
+        kind: 'link',
+        url: activeTab.url,
+        alt: activeTab.title || activeTab.url,
+        pageTitle: activeTab.title || '',
+        pageUrl: activeTab.url,
+        format: 'LINK'
+      });
+      tabImages = await ImageStorage.getImages();
+      showAlert(result.isDuplicate ? 'This page link is already queued.' : 'Page link added to the queue.', result.isDuplicate ? 'info' : 'success');
+      render();
+      return;
+    }
+
+      if (scanBtnLabel) scanBtnLabel.textContent = 'Scanning...';
     if (btnScanTab) btnScanTab.disabled = true;
 
     try {
@@ -544,25 +613,26 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           } catch {}
 
-          return Array.from(map.values());
+          return Array.from(map.values()).map(item => ({ ...item, kind: 'image' }));
         }
       });
 
       if (results && results[0] && Array.isArray(results[0].result)) {
-        tabImages = results[0].result;
+        const savedLinks = tabImages.filter(item => item.kind === 'link');
+        tabImages = [...results[0].result, ...savedLinks];
         selectedIds.clear();
         await ImageStorage.saveImages(tabImages);
-        showAlert(`Found ${tabImages.length} images on this page.`, 'success');
+        showAlert(`Found ${results[0].result.length} image URLs on this page.`, 'success');
       } else {
-        tabImages = [];
-        await ImageStorage.saveImages([]);
+        tabImages = tabImages.filter(item => item.kind === 'link');
+        await ImageStorage.saveImages(tabImages);
         showAlert('No images found on this page.', 'info');
       }
     } catch (err) {
       console.warn('Scan error:', err);
       showAlert(`Could not scan page: ${err.message || 'Permission denied'}`, 'error');
     } finally {
-      if (scanBtnLabel) scanBtnLabel.textContent = 'Scan Tab';
+      if (scanBtnLabel) scanBtnLabel.textContent = captureMode === 'link' ? 'Add page link' : 'Scan images';
       if (btnScanTab) btnScanTab.disabled = false;
       render();
     }
@@ -571,6 +641,9 @@ document.addEventListener('DOMContentLoaded', () => {
   // ─── Filter Computation ────────────────────────────────────────────────────
   function getFilteredImages() {
     return tabImages.filter(img => {
+      const itemKind = img.kind === 'link' ? 'link' : 'image';
+      if (itemKind !== captureMode) return false;
+
       // 1. Status Filter
       if (currentFilter === 'pending' && img.status === 'sent') return false;
       if (currentFilter === 'sent' && img.status !== 'sent') return false;
@@ -600,12 +673,14 @@ document.addEventListener('DOMContentLoaded', () => {
   function render() {
     try {
       const filtered = getFilteredImages();
-      const totalCount = tabImages.length;
-      const pendingCount = tabImages.filter(img => img.status === 'pending' || img.status === 'failed').length;
+      const modeItems = tabImages.filter(img => (img.kind === 'link' ? 'link' : 'image') === captureMode);
+      const totalCount = modeItems.length;
+      const pendingCount = modeItems.filter(img => img.status === 'pending' || img.status === 'failed').length;
 
       // Counters
-      if (unsentBadgeText) unsentBadgeText.textContent = `${totalCount} images (${pendingCount} unsent)`;
-      if (showingCountText) showingCountText.textContent = `${filtered.length} / ${totalCount} images`;
+      const noun = captureMode === 'link' ? 'page links' : 'image URLs';
+      if (unsentBadgeText) unsentBadgeText.textContent = `${totalCount} ${noun} (${pendingCount} unsent)`;
+      if (showingCountText) showingCountText.textContent = `${filtered.length} / ${totalCount} URLs`;
 
       // Select All checkbox
       const visibleSelectedCount = filtered.filter(img => selectedIds.has(img.id)).length;
@@ -617,11 +692,11 @@ document.addEventListener('DOMContentLoaded', () => {
       // Send Button Text
       const selectedCount = selectedIds.size;
       if (selectedCount > 0) {
-        if (sendAllBtnText) sendAllBtnText.textContent = `Send Selected (${selectedCount})`;
+        if (sendAllBtnText) sendAllBtnText.textContent = `Send selected (${selectedCount})`;
         if (selectionBar) selectionBar.classList.remove('hidden');
         if (selectedCountText) selectedCountText.textContent = `${selectedCount} selected`;
       } else {
-        if (sendAllBtnText) sendAllBtnText.textContent = `Send Filtered (${filtered.length})`;
+        if (sendAllBtnText) sendAllBtnText.textContent = `Send URLs (${filtered.length})`;
         if (selectionBar) selectionBar.classList.add('hidden');
       }
 
@@ -646,7 +721,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (emptyState) emptyState.classList.add('hidden');
       if (noMatchState) noMatchState.classList.add('hidden');
       imageGrid.classList.remove('hidden');
-      if (viewMode === 'large') {
+      imageGrid.classList.toggle('link-list', captureMode === 'link');
+      if (captureMode === 'image' && viewMode === 'large') {
         imageGrid.classList.add('view-large');
       } else {
         imageGrid.classList.remove('view-large');
@@ -656,20 +732,40 @@ document.addEventListener('DOMContentLoaded', () => {
 
       filtered.forEach(img => {
         const card = document.createElement('div');
-        card.className = `image-card ${selectedIds.has(img.id) ? 'selected' : ''}`;
+        const isLink = img.kind === 'link';
+        card.className = isLink
+          ? `link-list-item ${selectedIds.has(img.id) ? 'selected' : ''}`
+          : `image-card kind-image ${selectedIds.has(img.id) ? 'selected' : ''}`;
         card.dataset.id = img.id;
 
         const isHd = (img.width >= 1080 || img.height >= 1080);
-        const dimsLabel = (img.width && img.height) ? `${img.width} × ${img.height}` : (img.format || 'IMAGE');
-
-        card.innerHTML = `
+        const dimsLabel = isLink ? 'PAGE LINK' : ((img.width && img.height) ? `${img.width} × ${img.height}` : (img.format || 'IMAGE'));
+        let linkHost = 'Page link';
+        if (isLink) {
+          try { linkHost = new URL(img.url).hostname.replace(/^www\./, ''); } catch {}
+        }
+        if (isLink) {
+          card.innerHTML = `
+            <div class="link-list-select">
+              <input type="checkbox" class="image-card-checkbox" ${selectedIds.has(img.id) ? 'checked' : ''} data-id="${img.id}">
+            </div>
+            <div class="link-list-copy">
+              <strong title="${escapeHtml(img.alt || img.url)}">${escapeHtml(img.alt || linkHost)}</strong>
+              <span title="${escapeHtml(img.url)}">${escapeHtml(img.url)}</span>
+            </div>
+            <span class="status-pill ${img.status || 'pending'}">${img.status || 'pending'}</span>
+            <button class="card-action-btn btn-send-single" title="Send this page URL" data-id="${img.id}">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M21.6 3.4a1.8 1.8 0 0 0-1.9-.3L2.8 10.4c-.9.4-1 1.6-.2 2.1l4.8 2.5 1.9 5.8c.2.6.9 1 1.5.8.5-.1.8-.4 1-.8l2.6-3.2 4.9 3.6c.7.5 1.7.2 2-.6l3.5-15.6c.2-.8-.2-1.4-.7-1.6z"/></svg>
+              <span>Send</span>
+            </button>
+          `;
+        } else {
+          card.innerHTML = `
           <div class="image-card-checkbox-wrap">
             <input type="checkbox" class="image-card-checkbox" ${selectedIds.has(img.id) ? 'checked' : ''} data-id="${img.id}">
           </div>
           <span class="image-badge-dims ${isHd ? 'hd' : ''}">${dimsLabel}</span>
-          <div class="image-card-thumb-wrap">
-            <img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.alt || 'Image')}" class="image-card-thumb" loading="lazy">
-          </div>
+          <div class="image-card-thumb-wrap"><img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.alt || 'Image')}" class="image-card-thumb" loading="lazy"></div>
           <div class="image-card-actions">
             <button class="card-action-btn btn-preview" title="Zoom Preview" data-id="${img.id}">
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
@@ -683,11 +779,12 @@ document.addEventListener('DOMContentLoaded', () => {
           <div class="image-card-footer">
             <div class="image-card-title" title="${escapeHtml(img.alt || img.url)}">${escapeHtml(img.alt || img.url)}</div>
             <div class="image-card-meta">
-              <span>${escapeHtml(img.format || 'IMG')}</span>
+              <span>${isLink ? 'LINK' : escapeHtml(img.format || 'IMG')}</span>
               <span class="status-pill ${img.status || 'pending'}">${img.status || 'pending'}</span>
             </div>
           </div>
-        `;
+          `;
+        }
 
         // When thumbnail loads, update dimensions if natural dimensions available
         const imgEl = card.querySelector('img.image-card-thumb');
@@ -719,10 +816,13 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         // Zoom preview
-        card.querySelector('.btn-preview').addEventListener('click', (e) => {
-          e.stopPropagation();
-          openLightbox(img);
-        });
+        const previewButton = card.querySelector('.btn-preview');
+        if (previewButton && !isLink) {
+          previewButton.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openLightbox(img);
+          });
+        }
 
         // Single send (via background worker)
         card.querySelector('.btn-send-single').addEventListener('click', async (e) => {
@@ -762,7 +862,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (targetImages.length === 0) {
-      showAlert('No images selected or visible to send.', 'info');
+        showAlert('No URLs selected or visible to send.', 'info');
       return;
     }
 
@@ -952,8 +1052,8 @@ document.addEventListener('DOMContentLoaded', () => {
       prefixText: editPrefix?.value || '',
       postfixText: editPostfix?.value || '',
       silentNotification: editSilentNotification?.checked || false,
-      sendAsDocument: editSendAsDocument?.checked || false,
-      sendOnlyUrl: editSendOnlyUrl?.checked || false,
+      sendAsDocument: false,
+      sendOnlyUrl: true,
       disableLinkPreview: editDisableLinkPreview?.checked || false
     };
 
