@@ -973,6 +973,16 @@ body {
   gap: 8px;
 }
 
+.profile-config-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.profile-config-actions .btn {
+  flex: 1;
+}
+
 .profile-list {
   display: flex;
   flex-direction: column;

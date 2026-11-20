@@ -50,6 +50,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Profiles View
   const btnMgrAddNewProfile = document.getElementById('btnMgrAddNewProfile');
+  const btnMgrImportProfiles = document.getElementById('btnMgrImportProfiles');
+  const btnMgrExportProfiles = document.getElementById('btnMgrExportProfiles');
+  const mgrImportFileInput = document.getElementById('mgrImportFileInput');
   const mgrProfilesGrid = document.getElementById('mgrProfilesGrid');
   const mgrProfileModal = document.getElementById('mgrProfileModal');
   const mgrModalTitle = document.getElementById('mgrModalTitle');
@@ -379,6 +382,49 @@ document.addEventListener('DOMContentLoaded', async () => {
     btnMgrCloseModal.addEventListener('click', closeProfileModal);
     btnMgrCancelProfile.addEventListener('click', closeProfileModal);
 
+    if (btnMgrExportProfiles) {
+      btnMgrExportProfiles.addEventListener('click', async () => {
+        try {
+          const config = await ImageStorage.exportConfig();
+          const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+          downloadJsonFile(`archie-profiles-${timestamp}.json`, config);
+          showAlert('Profiles configuration exported.', 'success');
+        } catch (err) {
+          showAlert('Export failed: ' + err.message, 'error');
+        }
+      });
+    }
+
+    if (btnMgrImportProfiles && mgrImportFileInput) {
+      btnMgrImportProfiles.addEventListener('click', () => {
+        mgrImportFileInput.click();
+      });
+
+      mgrImportFileInput.addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = async (evt) => {
+          try {
+            const content = evt.target.result;
+            const res = await ImageStorage.importConfig(content, { merge: true });
+            await loadData();
+            showAlert(`Imported ${res.importedCount} new, updated ${res.updatedCount} profile(s).`, 'success');
+          } catch (err) {
+            showAlert('Import failed: ' + err.message, 'error');
+          } finally {
+            mgrImportFileInput.value = '';
+          }
+        };
+        reader.onerror = () => {
+          showAlert('Failed to read config file.', 'error');
+          mgrImportFileInput.value = '';
+        };
+        reader.readAsText(file);
+      });
+    }
+
     btnMgrTestProfile.addEventListener('click', async () => {
       const token = mgrProfToken.value.trim();
       const chatId = mgrProfChatId.value.trim();
@@ -606,6 +652,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     alertTimer = setTimeout(() => {
       managerAlert.classList.add('hidden');
     }, 4000);
+  }
+
+  function downloadJsonFile(filename, data) {
+    const jsonStr = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+    const blob = new Blob([jsonStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function escapeHtml(str) {

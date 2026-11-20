@@ -176,6 +176,176 @@
       return filtered;
     },
 
+    // ─── Import / Export Configuration ─────────────────────────────────────────
+
+    async exportConfig() {
+      const [profiles, activeProfileId, sliderPrefs] = await Promise.all([
+        this.getProfiles(),
+        this.getActiveProfileId(),
+        this.getSliderPrefs()
+      ]);
+
+      return {
+        version: 1,
+        source: 'archie-url-sender',
+        exportedAt: new Date().toISOString(),
+        activeProfileId,
+        sliderPrefs,
+        profiles
+      };
+    },
+
+    async importConfig(rawInput, options = { merge: true }) {
+      if (!rawInput) {
+        throw new Error('No configuration data provided');
+      }
+
+      let data = rawInput;
+      if (typeof rawInput === 'string') {
+        try {
+          data = JSON.parse(rawInput);
+        } catch (e) {
+          throw new Error('Invalid JSON format: ' + e.message);
+        }
+      }
+
+      if (!data || typeof data !== 'object') {
+        throw new Error('Configuration data must be a valid JSON object or array');
+      }
+
+      let rawItems = [];
+      const globalBotToken = data.bot_token || data.botToken || '';
+      const globalChatId = data.default_chat_id || data.defaultChatId || data.chat_id || data.chatId || '';
+
+      if (Array.isArray(data)) {
+        rawItems = data;
+      } else if (Array.isArray(data.profiles)) {
+        rawItems = data.profiles;
+      } else if (Array.isArray(data.topics)) {
+        rawItems = data.topics;
+      } else if (data.chatId || data.chat_id || data.topicId || data.thread_id || data.name || data.botToken || data.bot_token) {
+        rawItems = [data];
+      }
+
+      if (!rawItems || rawItems.length === 0) {
+        throw new Error('No valid profiles or topics found in configuration');
+      }
+
+      const existingProfiles = await this.getProfiles();
+      const activeId = await this.getActiveProfileId();
+      const currentActive = existingProfiles.find(p => p.id === activeId) || existingProfiles[0] || null;
+      const fallbackBotToken = globalBotToken || (currentActive ? currentActive.botToken : '');
+      const fallbackChatId = globalChatId || (currentActive ? currentActive.chatId : '');
+
+      let importedCount = 0;
+      let updatedCount = 0;
+
+      const isInitialBlank = existingProfiles.length === 1
+        && (!existingProfiles[0].botToken || existingProfiles[0].botToken === '')
+        && (!existingProfiles[0].chatId || existingProfiles[0].chatId === '')
+        && (!existingProfiles[0].topicId || existingProfiles[0].topicId === '');
+
+      const shouldMerge = Boolean(options && options.merge !== false && !isInitialBlank);
+      const workingProfiles = shouldMerge ? [...existingProfiles] : [];
+
+      for (const item of rawItems) {
+        if (!item || typeof item !== 'object') continue;
+
+        const topicId = item.topicId != null
+          ? String(item.topicId).trim()
+          : (item.thread_id != null
+              ? String(item.thread_id).trim()
+              : (item.telegram_thread_id != null ? String(item.telegram_thread_id).trim() : ''));
+
+        const chatId = String(
+          item.chatId || item.chat_id || item.telegram_chat_id || fallbackChatId || ''
+        ).trim();
+
+        const botToken = String(
+          item.botToken || item.bot_token || fallbackBotToken || ''
+        ).trim();
+
+        let name = String(item.name || item.label || item.title || '').trim();
+        if (!name) {
+          name = topicId ? `Topic #${topicId}` : 'Profile';
+        }
+
+        const normalized = {
+          name,
+          botToken,
+          chatId,
+          topicId,
+          delayMs: Number(item.delayMs || item.delay_ms || item.delay) || 600,
+          captionFormat: item.captionFormat || item.caption_format || 'title_and_url',
+          prefixText: item.prefixText != null ? String(item.prefixText) : (item.prefix != null ? String(item.prefix) : ''),
+          postfixText: item.postfixText != null ? String(item.postfixText) : (item.postfix != null ? String(item.postfix) : ''),
+          sendMode: item.sendMode || item.send_mode || 'individual',
+          sendAsDocument: Boolean(item.sendAsDocument ?? item.send_as_document ?? false),
+          sendOnlyUrl: Boolean(item.sendOnlyUrl ?? item.send_only_url ?? true),
+          disableLinkPreview: Boolean(item.disableLinkPreview ?? item.disable_link_preview ?? false),
+          silentNotification: Boolean(item.silentNotification ?? item.silent_notification ?? false)
+        };
+
+        if (shouldMerge) {
+          let matchIndex = -1;
+          if (item.id) {
+            matchIndex = workingProfiles.findIndex(p => p.id === item.id);
+          }
+          if (matchIndex === -1 && (chatId || topicId)) {
+            matchIndex = workingProfiles.findIndex(p => {
+              const pTopic = (p.topicId != null ? String(p.topicId).trim() : '');
+              const pChat = (p.chatId != null ? String(p.chatId).trim() : '');
+              return pTopic === topicId && (pChat === chatId || !chatId || !pChat);
+            });
+          }
+
+          if (matchIndex !== -1) {
+            workingProfiles[matchIndex] = {
+              ...workingProfiles[matchIndex],
+              ...normalized,
+              id: workingProfiles[matchIndex].id,
+              botToken: normalized.botToken || workingProfiles[matchIndex].botToken
+            };
+            updatedCount++;
+            continue;
+          }
+        }
+
+        const newProf = makeDefaultProfile({
+          ...normalized,
+          id: (item.id && !workingProfiles.some(p => p.id === item.id)) ? item.id : genId('profile_')
+        });
+        workingProfiles.push(newProf);
+        importedCount++;
+      }
+
+      if (workingProfiles.length === 0) {
+        workingProfiles.push(makeDefaultProfile());
+      }
+
+      await this.saveProfiles(workingProfiles);
+
+      if (data.activeProfileId && workingProfiles.some(p => p.id === data.activeProfileId)) {
+        await this.setActiveProfileId(data.activeProfileId);
+      } else {
+        const curId = await this.getActiveProfileId();
+        if (!curId || !workingProfiles.some(p => p.id === curId)) {
+          await this.setActiveProfileId(workingProfiles[0].id);
+        }
+      }
+
+      if (data.sliderPrefs && typeof data.sliderPrefs === 'object') {
+        await this.saveSliderPrefs(data.sliderPrefs);
+      }
+
+      return {
+        success: true,
+        importedCount,
+        updatedCount,
+        totalProfiles: workingProfiles.length
+      };
+    },
+
     // ─── Slider Preferences ───────────────────────────────────────────────────
 
     async getSliderPrefs() {

@@ -71,6 +71,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const profileListSection = document.getElementById('profileListSection');
   const profileListContainer = document.getElementById('profileListContainer');
   const btnAddProfile = document.getElementById('btnAddProfile');
+  const btnImportProfiles = document.getElementById('btnImportProfiles');
+  const btnExportProfiles = document.getElementById('btnExportProfiles');
+  const popupImportFileInput = document.getElementById('popupImportFileInput');
   const profileEditForm = document.getElementById('profileEditForm');
   const profileEditTitle = document.getElementById('profileEditTitle');
   const btnCancelProfileEdit = document.getElementById('btnCancelProfileEdit');
@@ -255,6 +258,49 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btnToggleEditTokenVisibility) {
       btnToggleEditTokenVisibility.addEventListener('click', () => {
         if (editBotToken) editBotToken.type = editBotToken.type === 'password' ? 'text' : 'password';
+      });
+    }
+
+    if (btnExportProfiles) {
+      btnExportProfiles.addEventListener('click', async () => {
+        try {
+          const config = await ImageStorage.exportConfig();
+          const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+          downloadJsonFile(`archie-profiles-${timestamp}.json`, config);
+          showAlert('Profiles configuration exported.', 'success');
+        } catch (err) {
+          showAlert('Export failed: ' + err.message, 'error');
+        }
+      });
+    }
+
+    if (btnImportProfiles && popupImportFileInput) {
+      btnImportProfiles.addEventListener('click', () => {
+        popupImportFileInput.click();
+      });
+
+      popupImportFileInput.addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = async (evt) => {
+          try {
+            const content = evt.target.result;
+            const res = await ImageStorage.importConfig(content, { merge: true });
+            await loadProfiles();
+            showAlert(`Imported ${res.importedCount} new, updated ${res.updatedCount} profile(s).`, 'success');
+          } catch (err) {
+            showAlert('Import failed: ' + err.message, 'error');
+          } finally {
+            popupImportFileInput.value = '';
+          }
+        };
+        reader.onerror = () => {
+          showAlert('Failed to read config file.', 'error');
+          popupImportFileInput.value = '';
+        };
+        reader.readAsText(file);
       });
     }
 
@@ -1089,6 +1135,19 @@ document.addEventListener('DOMContentLoaded', () => {
     alertTimer = setTimeout(() => {
       alertBanner.classList.add('hidden');
     }, 4000);
+  }
+
+  function downloadJsonFile(filename, data) {
+    const jsonStr = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+    const blob = new Blob([jsonStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function escapeHtml(str) {
