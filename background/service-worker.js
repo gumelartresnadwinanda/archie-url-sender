@@ -454,17 +454,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ success: true });
       } else if (message.type === 'GET_SEND_STATUS') {
         sendResponse({ status: sendStatus });
-      } else if (message.type === 'ARCHIE_DROP_STATUS') {
-        sendResponse(await ArchieDropService.getStatus());
-      } else if (message.type === 'ARCHIE_DROP_SEND') {
-        const res = await ArchieDropService.sendUrls(
-          message.urls || [message.url],
-          message.category || ''
-        );
-        sendResponse({
-          ok: res.success,
-          message: res.success ? res.message : res.error
-        });
       } else {
         sendResponse({ success: false, error: 'Unknown message type' });
       }

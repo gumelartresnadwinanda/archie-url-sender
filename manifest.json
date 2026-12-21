@@ -45,29 +45,6 @@
     "http://127.0.0.1:47391/*",
     "<all_urls>"
   ],
-  "content_scripts": [
-    {
-      "matches": [
-        "https://x.com/*",
-        "https://twitter.com/*",
-        "https://www.tiktok.com/*",
-        "https://tiktok.com/*",
-        "https://www.instagram.com/*",
-        "https://instagram.com/*",
-        "https://www.threads.net/*",
-        "https://threads.net/*",
-        "https://www.threads.com/*",
-        "https://threads.com/*",
-        "https://www.youtube.com/*",
-        "https://m.youtube.com/*",
-        "https://9gag.com/*",
-        "https://www.9gag.com/*"
-      ],
-      "css": ["content/inject.css"],
-      "js": ["content/inject.js"],
-      "run_at": "document_idle"
-    }
-  ],
   "options_ui": {
     "page": "manager/manager.html",
     "open_in_tab": true
