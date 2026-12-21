@@ -370,22 +370,63 @@
     return location.href.split("?")[0];
   }
 
+  function find9gagActionBar(scope) {
+    const direct =
+      scope.querySelector(".post-afterbar-a .btn-vote")?.parentElement ||
+      scope.querySelector(".post-afterbar-a") ||
+      scope.querySelector(".post-afterbar") ||
+      scope.querySelector(".post-action") ||
+      scope.querySelector(".post-meta-container");
+    if (direct) return direct;
+
+    const actionEl = scope.querySelector(
+      'a[href*="#comment"], button[class*="upvote"], a[class*="upvote"], [class*="comment-btn"], [class*="share-btn"], [aria-label*="Comment" i], [aria-label*="Share" i], [aria-label*="Upvote" i]'
+    );
+    if (actionEl) {
+      let node = actionEl.parentElement;
+      // Walk up one level if wrapped in a single-button container
+      if (node && node.children.length === 1 && node.parentElement && node.parentElement !== scope) {
+        node = node.parentElement;
+      }
+      if (node) return node;
+    }
+
+    return scope.querySelector("header, .post-header");
+  }
+
   function scan9gag() {
+    let injectedAny = false;
     const articles = document.querySelectorAll("article");
     for (const article of articles) {
-      const bar =
-        article.querySelector(".post-afterbar-a") ||
-        article.querySelector(".post-afterbar") ||
-        article.querySelector(".post-action") ||
-        article.querySelector('a[href*="#comment"]')?.parentElement;
-      if (!bar || bar.hasAttribute(INJECTED_ATTR)) continue;
+      const bar = find9gagActionBar(article);
+      if (!bar) continue;
+      if (bar.hasAttribute(INJECTED_ATTR)) {
+        injectedAny = true;
+        continue;
+      }
       bar.setAttribute(INJECTED_ATTR, "1");
+      injectedAny = true;
       const btn = createDropButton(
         "archie-drop-btn--9gag",
         () => extract9gagUrl(article),
         "Archie"
       );
       bar.appendChild(btn);
+    }
+
+    // Fallback for /gag/<id> detail pages where the action bar sits outside <article>
+    if (!injectedAny && /^\/gag\/[A-Za-z0-9]+/.test(location.pathname)) {
+      const pageBar =
+        find9gagActionBar(document.querySelector(".post-view, main, #container") || document);
+      if (pageBar && !pageBar.hasAttribute(INJECTED_ATTR)) {
+        pageBar.setAttribute(INJECTED_ATTR, "1");
+        const btn = createDropButton(
+          "archie-drop-btn--9gag",
+          () => extract9gagUrl(null),
+          "Archie"
+        );
+        pageBar.appendChild(btn);
+      }
     }
   }
 
