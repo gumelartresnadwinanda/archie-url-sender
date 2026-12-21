@@ -29,10 +29,27 @@
       : prefix + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
   }
 
+  const ARCHIE_DROP_PROFILE_ID = 'archie_drop_local';
+
+  function makeArchieDropProfile() {
+    return {
+      id: ARCHIE_DROP_PROFILE_ID,
+      name: 'Archie Drop (Local Box)',
+      transport: 'archie-drop',
+      isBuiltin: true,
+      botToken: '',
+      chatId: '',
+      topicId: '',
+      ...DEFAULT_PROFILE_SETTINGS,
+      sendOnlyUrl: true
+    };
+  }
+
   function makeDefaultProfile(overrides = {}) {
     return {
       id: genId('profile_'),
       name: 'Default',
+      transport: 'telegram',
       botToken: '',
       chatId: '',
       topicId: '',
@@ -42,6 +59,12 @@
   }
 
   const ImageStorage = {
+    ARCHIE_DROP_PROFILE_ID,
+
+    isArchieDropProfile(profile) {
+      return Boolean(profile && (profile.transport === 'archie-drop' || profile.id === ARCHIE_DROP_PROFILE_ID));
+    },
+
     // ─── Profiles ───────────────────────────────────────────────────────────────
 
     async getProfiles() {
@@ -54,6 +77,7 @@
         if (legacyProfiles && Array.isArray(legacyProfiles) && legacyProfiles.length > 0) {
           profiles = legacyProfiles.map(p => ({
             ...p,
+            transport: p.transport || 'telegram',
             captionFormat: p.messageFormat || 'title_and_url',
             sendMode: 'individual',
             sendAsDocument: false
@@ -61,14 +85,20 @@
         } else {
           profiles = [makeDefaultProfile()];
         }
+        profiles = [makeArchieDropProfile(), ...profiles.filter(p => p.id !== ARCHIE_DROP_PROFILE_ID)];
         await chrome.storage.local.set({ [STORAGE_KEYS.PROFILES]: profiles });
         await chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_PROFILE_ID]: profiles[0].id });
       } else {
-        // Ensure all loaded profiles have latest default fields
-        profiles = profiles.map(p => ({
-          ...DEFAULT_PROFILE_SETTINGS,
-          ...p
-        }));
+        // Ensure all loaded profiles have latest default fields and built-in Archie Drop profile exists
+        profiles = profiles.map(p => (
+          p.id === ARCHIE_DROP_PROFILE_ID
+            ? { ...makeArchieDropProfile(), ...p, id: ARCHIE_DROP_PROFILE_ID, transport: 'archie-drop', isBuiltin: true }
+            : { ...DEFAULT_PROFILE_SETTINGS, transport: 'telegram', ...p }
+        ));
+        if (!profiles.some(p => p.id === ARCHIE_DROP_PROFILE_ID)) {
+          profiles.unshift(makeArchieDropProfile());
+          await chrome.storage.local.set({ [STORAGE_KEYS.PROFILES]: profiles });
+        }
       }
 
       return profiles;
@@ -161,6 +191,9 @@
     },
 
     async deleteProfile(id) {
+      if (id === ARCHIE_DROP_PROFILE_ID) {
+        throw new Error('Cannot delete the built-in Archie Drop profile.');
+      }
       const profiles = await this.getProfiles();
       if (profiles.length <= 1) {
         throw new Error('Cannot delete the last profile.');

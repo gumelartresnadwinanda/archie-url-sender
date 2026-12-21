@@ -912,19 +912,31 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    if (!activeProfile || !activeProfile.botToken || !activeProfile.chatId) {
-      showAlert('Configure your Telegram Bot Token & Chat ID in settings first!', 'error');
+    if (ImageStorage.isArchieDropProfile(activeProfile)) {
+      const status = await ArchieDropService.getStatus();
+      if (!status.installed || !status.authenticated) {
+        showAlert(status.error || ArchieDropService.NOT_RUNNING_MSG, 'error');
+        return;
+      }
+    } else if (!activeProfile || !activeProfile.botToken || !activeProfile.chatId) {
+      showAlert('Configure your Telegram Bot Token & Chat ID in settings first, or select Archie Drop (Local Box).', 'error');
       settingsDrawer?.classList.remove('hidden');
       return;
     }
 
     const ids = targetImages.map(img => img.id);
-    await startBackgroundDispatch(ids, `Sending ${ids.length} image(s)`);
+    await startBackgroundDispatch(ids, `Sending ${ids.length} URL(s)`);
   }
 
   async function startBackgroundDispatch(targetIds, title) {
-    if (!activeProfile || !activeProfile.botToken || !activeProfile.chatId) {
-      showAlert('Configure your Telegram profile first.', 'error');
+    if (ImageStorage.isArchieDropProfile(activeProfile)) {
+      const status = await ArchieDropService.getStatus();
+      if (!status.installed || !status.authenticated) {
+        showAlert(status.error || ArchieDropService.NOT_RUNNING_MSG, 'error');
+        return;
+      }
+    } else if (!activeProfile || !activeProfile.botToken || !activeProfile.chatId) {
+      showAlert('Configure your Telegram profile first, or select Archie Drop (Local Box).', 'error');
       settingsDrawer?.classList.remove('hidden');
       return;
     }
@@ -995,6 +1007,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const row = document.createElement('div');
       row.className = 'profile-item-row';
       const isAct = p.id === activeProfile?.id;
+      const isArchieDrop = ImageStorage.isArchieDropProfile(p);
 
       row.innerHTML = `
         <div class="profile-item-info">
@@ -1002,29 +1015,49 @@ document.addEventListener('DOMContentLoaded', () => {
             <span class="profile-item-name">${escapeHtml(p.name)}</span>
             ${isAct ? '<span class="active-badge">Active</span>' : ''}
           </div>
-          <span class="profile-item-detail">${p.chatId ? `Chat: ${escapeHtml(p.chatId)}` : 'No Chat ID'}</span>
+          <span class="profile-item-detail">${
+            isArchieDrop
+              ? 'Local Desktop Box (127.0.0.1:47391)'
+              : (p.chatId ? `Chat: ${escapeHtml(p.chatId)}` : 'No Chat ID')
+          }</span>
         </div>
         <div class="profile-item-actions">
-          <button class="btn btn-secondary btn-sm btn-edit-p" data-id="${p.id}">Edit</button>
-          <button class="btn btn-secondary btn-sm btn-dup-p" data-id="${p.id}" title="Duplicate profile">Duplicate</button>
-          ${profiles.length > 1 ? `<button class="btn btn-danger btn-sm btn-del-p" data-id="${p.id}">Delete</button>` : ''}
+          ${isArchieDrop
+            ? `<button class="btn btn-secondary btn-sm btn-test-drop">Test</button>`
+            : `<button class="btn btn-secondary btn-sm btn-edit-p" data-id="${p.id}">Edit</button>
+               <button class="btn btn-secondary btn-sm btn-dup-p" data-id="${p.id}" title="Duplicate profile">Duplicate</button>
+               ${profiles.length > 1 ? `<button class="btn btn-danger btn-sm btn-del-p" data-id="${p.id}">Delete</button>` : ''}`
+          }
         </div>
       `;
 
-      row.querySelector('.btn-edit-p').addEventListener('click', () => openProfileEdit(p.id));
-      row.querySelector('.btn-dup-p').addEventListener('click', async () => {
-        const dup = await ImageStorage.duplicateProfile(p.id);
-        await loadProfiles();
-        showAlert(`Duplicated profile as "${dup.name}"`, 'success');
-      });
-
-      if (profiles.length > 1) {
-        row.querySelector('.btn-del-p').addEventListener('click', async () => {
-          if (confirm(`Delete profile "${p.name}"?`)) {
-            await ImageStorage.deleteProfile(p.id);
-            await loadProfiles();
+      if (isArchieDrop) {
+        row.querySelector('.btn-test-drop').addEventListener('click', async () => {
+          const st = await ArchieDropService.getStatus();
+          if (st.installed && st.authenticated) {
+            const who = (st.user && (st.user.name || st.user.email)) || 'Signed in';
+            showAlert(`Archie Drop connected (${who})`, 'success');
+          } else {
+            showAlert(st.error || ArchieDropService.NOT_RUNNING_MSG, 'error');
           }
         });
+      } else {
+        row.querySelector('.btn-edit-p').addEventListener('click', () => openProfileEdit(p.id));
+        row.querySelector('.btn-dup-p').addEventListener('click', async () => {
+          const dup = await ImageStorage.duplicateProfile(p.id);
+          await loadProfiles();
+          showAlert(`Duplicated profile as "${dup.name}"`, 'success');
+        });
+
+        const delBtn = row.querySelector('.btn-del-p');
+        if (delBtn) {
+          delBtn.addEventListener('click', async () => {
+            if (confirm(`Delete profile "${p.name}"?`)) {
+              await ImageStorage.deleteProfile(p.id);
+              await loadProfiles();
+            }
+          });
+        }
       }
 
       profileListContainer.appendChild(row);

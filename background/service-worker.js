@@ -4,19 +4,26 @@
  */
 
 if (typeof importScripts === 'function') {
-  importScripts('../scripts/storage.js', '../scripts/telegram.js');
+  importScripts('../scripts/storage.js', '../scripts/telegram.js', '../scripts/archie-drop.js');
 }
 
 const CONTEXT_MENU_IDS = {
   PAGE_IMAGES: 'bis_scan_page',
   PAGE_LINK: 'bis_add_page_link',
   IMAGE: 'bis_add_image',
-  LINK: 'bis_add_link'
+  LINK: 'bis_add_link',
+  DROP_DIRECT: 'bis_send_archie_drop'
 };
 
 // Setup Context Menus
 chrome.runtime.onInstalled.addListener(async () => {
   chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: CONTEXT_MENU_IDS.DROP_DIRECT,
+      title: 'Send directly to Archie Drop',
+      contexts: ['link', 'image', 'video', 'page']
+    });
+
     chrome.contextMenus.create({
       id: CONTEXT_MENU_IDS.PAGE_LINK,
       title: 'Queue this page link',
@@ -47,6 +54,39 @@ chrome.runtime.onInstalled.addListener(async () => {
 
 // Handle Context Menus
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId === CONTEXT_MENU_IDS.DROP_DIRECT) {
+    const targetUrl = info.linkUrl || info.srcUrl || info.pageUrl || tab?.url;
+    if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) return;
+    const status = await ArchieDropService.getStatus();
+    if (!status.installed || !status.authenticated) {
+      const errMsg = status.error || ArchieDropService.NOT_RUNNING_MSG;
+      chrome.notifications.create({
+        type: 'basic',
+        iconUrl: 'icons/icon-128.png',
+        title: status.installed ? 'Archie Drop Sign-In Required' : 'Archie Drop Not Running',
+        message: errMsg
+      });
+      if (tab?.id) {
+        chrome.tabs.sendMessage(tab.id, { type: 'ARCHIE_TOAST', ok: false, message: errMsg }).catch(() => {});
+      }
+      return;
+    }
+    const res = await ArchieDropService.sendUrls([targetUrl]);
+    const msg = res.success ? (res.message || 'Queued in Archie Drop') : (res.error || ArchieDropService.NOT_RUNNING_MSG);
+    if (tab?.id) {
+      chrome.tabs.sendMessage(tab.id, { type: 'ARCHIE_TOAST', ok: res.success, message: msg }).catch(() => {});
+    }
+    if (!res.success) {
+      chrome.notifications.create({
+        type: 'basic',
+        iconUrl: 'icons/icon-128.png',
+        title: 'Archie Drop Error',
+        message: msg
+      });
+    }
+    return;
+  }
+
   if (info.menuItemId === CONTEXT_MENU_IDS.PAGE_LINK && tab?.url) {
     await ImageStorage.addImage({
       kind: 'link',
@@ -156,12 +196,32 @@ function stopKeepAlive() {
 async function runBackgroundSend(targetIds, title) {
   if (isSending) return;
   let profile = await ImageStorage.getActiveProfile();
-  if (!profile || !profile.botToken || !profile.chatId) {
+  const useArchieDrop = ImageStorage.isArchieDropProfile(profile);
+
+  if (useArchieDrop) {
+    const status = await ArchieDropService.getStatus();
+    if (!status.installed || !status.authenticated) {
+      const errMsg = status.error || ArchieDropService.NOT_RUNNING_MSG;
+      chrome.runtime.sendMessage({
+        type: 'BULK_SEND_FINISHED',
+        status: { active: false, total: 0, successCount: 0, failCount: 0 },
+        aborted: true,
+        error: errMsg
+      }).catch(() => {});
+      chrome.notifications.create({
+        type: 'basic',
+        iconUrl: 'icons/icon-128.png',
+        title: status.installed ? 'Archie Drop Sign-In Required' : 'Archie Drop Not Running',
+        message: errMsg
+      });
+      return;
+    }
+  } else if (!profile || !profile.botToken || !profile.chatId) {
     chrome.notifications.create({
       type: 'basic',
       iconUrl: 'icons/icon-128.png',
       title: 'Configuration Needed',
-      message: 'Please set your Telegram Bot Token & Chat ID in settings first.'
+      message: 'Please set your Telegram Bot Token & Chat ID in settings first, or select Archie Drop (Local Box).'
     });
     return;
   }
@@ -178,7 +238,7 @@ async function runBackgroundSend(targetIds, title) {
   abortSend = false;
   sendStatus = {
     active: true,
-    title: title || 'Sending URLs',
+    title: title || (useArchieDrop ? 'Sending to Archie Drop' : 'Sending URLs'),
     currentIdx: 0,
     total: targetItems.length,
     successCount: 0,
@@ -189,7 +249,36 @@ async function runBackgroundSend(targetIds, title) {
   startKeepAlive();
 
   try {
-    if (profile.sendOnlyUrl && profile.sendMode === 'album' && targetItems.length > 1) {
+    if (useArchieDrop) {
+      const BATCH_SIZE = 25;
+      for (let i = 0; i < targetItems.length; i += BATCH_SIZE) {
+        if (abortSend) break;
+        const chunk = targetItems.slice(i, i + BATCH_SIZE);
+        sendStatus.currentIdx = Math.min(i + chunk.length, targetItems.length);
+        sendStatus.currentUrl = chunk.length === 1
+          ? (chunk[0].alt || chunk[0].url)
+          : `Archie Drop batch (${chunk.length} links)`;
+
+        chrome.runtime.sendMessage({ type: 'BULK_SEND_PROGRESS', status: sendStatus }).catch(() => {});
+
+        const result = await ArchieDropService.sendUrls(chunk.map(item => item.url));
+        if (result.success) {
+          for (const item of chunk) {
+            await ImageStorage.markStatus(item.id, 'sent');
+          }
+          sendStatus.successCount += chunk.length;
+        } else {
+          for (const item of chunk) {
+            await ImageStorage.markStatus(item.id, 'failed', result.error);
+          }
+          sendStatus.failCount += chunk.length;
+          if (result.notInstalled) {
+            abortSend = true;
+            break;
+          }
+        }
+      }
+    } else if (profile.sendOnlyUrl && profile.sendMode === 'album' && targetItems.length > 1) {
       // Send bundled URLs in batches of 10 per message bubble
       for (let i = 0; i < targetItems.length; i += 10) {
         if (abortSend) break;
@@ -342,6 +431,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ success: true });
       } else if (message.type === 'GET_SEND_STATUS') {
         sendResponse({ status: sendStatus });
+      } else if (message.type === 'ARCHIE_DROP_STATUS') {
+        sendResponse(await ArchieDropService.getStatus());
+      } else if (message.type === 'ARCHIE_DROP_SEND') {
+        const res = await ArchieDropService.sendUrls(
+          message.urls || [message.url],
+          message.category || ''
+        );
+        sendResponse({
+          ok: res.success,
+          message: res.success ? res.message : res.error
+        });
       } else {
         sendResponse({ success: false, error: 'Unknown message type' });
       }

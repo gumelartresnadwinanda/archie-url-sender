@@ -114,8 +114,25 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
-  // ─── Bot Status Check ──────────────────────────────────────────────────────
+  // ─── Bot / Archie Drop Status Check ────────────────────────────────────────
   async function checkBotStatus() {
+    if (ImageStorage.isArchieDropProfile(activeProfile)) {
+      botStatusText.textContent = 'Checking Archie Drop...';
+      const st = await ArchieDropService.getStatus();
+      if (st.installed && st.authenticated) {
+        const who = (st.user && (st.user.name || st.user.email)) || 'Ready';
+        botStatusText.textContent = `Archie Drop: ${who}`;
+        sidebarBotStatus.querySelector('.status-indicator').className = 'status-indicator online';
+      } else if (st.installed) {
+        botStatusText.textContent = 'Archie Drop: Sign in required';
+        sidebarBotStatus.querySelector('.status-indicator').className = 'status-indicator';
+      } else {
+        botStatusText.textContent = 'Archie Drop: Not running';
+        sidebarBotStatus.querySelector('.status-indicator').className = 'status-indicator';
+      }
+      return;
+    }
+
     if (!activeProfile || !activeProfile.botToken) {
       botStatusText.textContent = 'Bot: No Token';
       sidebarBotStatus.querySelector('.status-indicator').className = 'status-indicator';
@@ -492,8 +509,30 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // ─── Single & Bulk Send Helpers ────────────────────────────────────────────
   async function sendSingleImage(img) {
+    if (ImageStorage.isArchieDropProfile(activeProfile)) {
+      const st = await ArchieDropService.getStatus();
+      if (!st.installed || !st.authenticated) {
+        showAlert(st.error || ArchieDropService.NOT_RUNNING_MSG, 'error');
+        return;
+      }
+      showAlert(`Sending ${img.alt || 'URL'} to Archie Drop...`, 'info');
+      const result = await ArchieDropService.sendUrls([img.url]);
+      if (result.success) {
+        await ImageStorage.markStatus(img.id, 'sent');
+        allImages = await ImageStorage.getImages();
+        showAlert(result.message || 'URL sent to Archie Drop.', 'success');
+        renderTable();
+      } else {
+        await ImageStorage.markStatus(img.id, 'failed', result.error);
+        allImages = await ImageStorage.getImages();
+        showAlert(`Send failed: ${result.error}`, 'error');
+        renderTable();
+      }
+      return;
+    }
+
     if (!activeProfile || !activeProfile.botToken || !activeProfile.chatId) {
-      showAlert('Configure your Telegram profile first.', 'error');
+      showAlert('Configure your Telegram profile first, or select Archie Drop (Local Box).', 'error');
       return;
     }
 
@@ -512,9 +551,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  function startBulkSend(targetIds, title) {
-    if (!activeProfile || !activeProfile.botToken || !activeProfile.chatId) {
-      showAlert('Configure your Telegram profile first.', 'error');
+  async function startBulkSend(targetIds, title) {
+    if (ImageStorage.isArchieDropProfile(activeProfile)) {
+      const st = await ArchieDropService.getStatus();
+      if (!st.installed || !st.authenticated) {
+        showAlert(st.error || ArchieDropService.NOT_RUNNING_MSG, 'error');
+        return;
+      }
+    } else if (!activeProfile || !activeProfile.botToken || !activeProfile.chatId) {
+      showAlert('Configure your Telegram profile first, or select Archie Drop (Local Box).', 'error');
       return;
     }
 
@@ -537,9 +582,39 @@ document.addEventListener('DOMContentLoaded', async () => {
     profiles.forEach(p => {
       const card = document.createElement('div');
       const isAct = p.id === activeProfile?.id;
+      const isArchieDrop = ImageStorage.isArchieDropProfile(p);
       card.className = `profile-card ${isAct ? 'active' : ''}`;
 
-      card.innerHTML = `
+      card.innerHTML = isArchieDrop
+        ? `
+        <div class="profile-card-header">
+          <div class="profile-card-title">
+            <span>${escapeHtml(p.name)}</span>
+            ${isAct ? '<span class="active-star-badge">ACTIVE</span>' : ''}
+          </div>
+          ${!isAct ? `<button class="btn btn-secondary btn-sm btn-set-active" data-id="${p.id}">Set Active</button>` : ''}
+        </div>
+
+        <div class="profile-card-details">
+          <div class="profile-detail-row">
+            <span>Bridge:</span>
+            <strong>http://127.0.0.1:47391</strong>
+          </div>
+          <div class="profile-detail-row">
+            <span>Send Mode:</span>
+            <strong>Batch URLs (25/request)</strong>
+          </div>
+          <div class="profile-detail-row">
+            <span>Auth:</span>
+            <strong>Uses Archie Drop Passport session</strong>
+          </div>
+        </div>
+
+        <div class="profile-card-footer">
+          <button class="btn btn-secondary btn-sm btn-test-drop">Test Connection</button>
+        </div>
+      `
+        : `
         <div class="profile-card-header">
           <div class="profile-card-title">
             <span>${escapeHtml(p.name)}</span>
@@ -572,12 +647,25 @@ document.addEventListener('DOMContentLoaded', async () => {
         </div>
       `;
 
-      card.querySelector('.btn-edit-profile').addEventListener('click', () => openProfileModal(p.id));
-      card.querySelector('.btn-dup-profile').addEventListener('click', async () => {
-        const dup = await ImageStorage.duplicateProfile(p.id);
-        await loadData();
-        showAlert(`Duplicated profile as "${dup.name}"`, 'success');
-      });
+      if (isArchieDrop) {
+        card.querySelector('.btn-test-drop').addEventListener('click', async () => {
+          const st = await ArchieDropService.getStatus();
+          if (st.installed && st.authenticated) {
+            const who = (st.user && (st.user.name || st.user.email)) || 'Signed in';
+            showAlert(`Archie Drop connected (${who}).`, 'success');
+          } else {
+            showAlert(st.error || ArchieDropService.NOT_RUNNING_MSG, 'error');
+          }
+          checkBotStatus();
+        });
+      } else {
+        card.querySelector('.btn-edit-profile').addEventListener('click', () => openProfileModal(p.id));
+        card.querySelector('.btn-dup-profile').addEventListener('click', async () => {
+          const dup = await ImageStorage.duplicateProfile(p.id);
+          await loadData();
+          showAlert(`Duplicated profile as "${dup.name}"`, 'success');
+        });
+      }
 
       const btnSetAct = card.querySelector('.btn-set-active');
       if (btnSetAct) {
