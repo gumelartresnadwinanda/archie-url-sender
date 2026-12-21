@@ -1032,13 +1032,33 @@ document.addEventListener('DOMContentLoaded', () => {
       `;
 
       if (isArchieDrop) {
-        row.querySelector('.btn-test-drop').addEventListener('click', async () => {
-          const st = await ArchieDropService.getStatus();
-          if (st.installed && st.authenticated) {
-            const who = (st.user && (st.user.name || st.user.email)) || 'Signed in';
-            showAlert(`Archie Drop connected (${who})`, 'success');
-          } else {
-            showAlert(st.error || ArchieDropService.NOT_RUNNING_MSG, 'error');
+        const testBtn = row.querySelector('.btn-test-drop');
+        const detailEl = row.querySelector('.profile-item-detail');
+        testBtn.addEventListener('click', async () => {
+          testBtn.disabled = true;
+          testBtn.textContent = 'Testing…';
+          detailEl.style.color = '';
+          detailEl.textContent = 'Checking http://127.0.0.1:47391…';
+          try {
+            const st = await ArchieDropService.getStatus();
+            if (st.installed && st.authenticated) {
+              const who = (st.user && (st.user.name || st.user.email)) || 'Signed in';
+              detailEl.style.color = '#15803d';
+              detailEl.textContent = `Connected as ${who}`;
+              testBtn.textContent = 'OK';
+              showAlert(`Archie Drop connected (${who})`, 'success');
+            } else {
+              const errMsg = st.error || ArchieDropService.NOT_RUNNING_MSG;
+              detailEl.style.color = '#b91c1c';
+              detailEl.textContent = errMsg;
+              testBtn.textContent = 'Failed';
+              showAlert(errMsg, 'error');
+            }
+          } finally {
+            setTimeout(() => {
+              testBtn.disabled = false;
+              testBtn.textContent = 'Test';
+            }, 1400);
           }
         });
       } else {
