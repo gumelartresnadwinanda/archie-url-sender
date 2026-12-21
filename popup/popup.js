@@ -364,7 +364,9 @@ document.addEventListener('DOMContentLoaded', () => {
         updateProgressUI(message.status);
       } else if (message.type === 'BULK_SEND_FINISHED') {
         hideProgressUI();
-        if (message.aborted) {
+        if (message.error && (!message.status || message.status.successCount === 0)) {
+          showAlert(message.error, 'error');
+        } else if (message.aborted) {
           showAlert(`Sending stopped (${message.status?.successCount || 0} sent, ${message.status?.failCount || 0} failed).`, 'info');
         } else {
           showAlert(`Complete: ${message.status?.successCount || 0} sent, ${message.status?.failCount || 0} failed.`, 'success');
@@ -925,10 +927,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const ids = targetImages.map(img => img.id);
-    await startBackgroundDispatch(ids, `Sending ${ids.length} URL(s)`);
+    const items = targetImages.map(img => ({ id: img.id, url: img.url, alt: img.alt || '' }));
+    await startBackgroundDispatch(ids, `Sending ${ids.length} URL(s)`, items);
   }
 
-  async function startBackgroundDispatch(targetIds, title) {
+  async function startBackgroundDispatch(targetIds, title, fallbackItems = []) {
     if (ImageStorage.isArchieDropProfile(activeProfile)) {
       const status = await ArchieDropService.getStatus();
       if (!status.installed || !status.authenticated) {
@@ -942,7 +945,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     updateProgressUI({
-      title: title || `Sending ${targetIds.length} image(s)...`,
+      title: title || `Sending ${targetIds.length} URL(s)...`,
       currentIdx: 0,
       total: targetIds.length,
       currentUrl: 'Starting background dispatch...'
@@ -951,11 +954,12 @@ document.addEventListener('DOMContentLoaded', () => {
     chrome.runtime.sendMessage({
       type: 'START_BULK_SEND',
       targetIds,
+      items: fallbackItems,
       title
     }, (resp) => {
-      if (!resp || !resp.success) {
+      if (chrome.runtime.lastError || !resp || !resp.success) {
         hideProgressUI();
-        showAlert(resp?.error || 'Could not start background sending.', 'error');
+        showAlert(chrome.runtime.lastError?.message || resp?.error || 'Could not start background sending.', 'error');
       }
     });
   }

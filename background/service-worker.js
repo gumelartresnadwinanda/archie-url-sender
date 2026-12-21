@@ -193,62 +193,79 @@ function stopKeepAlive() {
 }
 
 // Background Bulk Sending Runner
-async function runBackgroundSend(targetIds, title) {
+async function runBackgroundSend(targetIds, title, fallbackItems = []) {
   if (isSending) return;
-  let profile = await ImageStorage.getActiveProfile();
-  const useArchieDrop = ImageStorage.isArchieDropProfile(profile);
+  isSending = true;
+  abortSend = false;
+  let fatalError = '';
 
-  if (useArchieDrop) {
-    const status = await ArchieDropService.getStatus();
-    if (!status.installed || !status.authenticated) {
-      const errMsg = status.error || ArchieDropService.NOT_RUNNING_MSG;
-      chrome.runtime.sendMessage({
-        type: 'BULK_SEND_FINISHED',
-        status: { active: false, total: 0, successCount: 0, failCount: 0 },
-        aborted: true,
-        error: errMsg
-      }).catch(() => {});
+  const emitFinished = (aborted, errorMsg = '') => {
+    chrome.runtime.sendMessage({
+      type: 'BULK_SEND_FINISHED',
+      status: sendStatus,
+      aborted,
+      error: errorMsg
+    }).catch(() => {});
+  };
+
+  try {
+    let profile = await ImageStorage.getActiveProfile();
+    const useArchieDrop = ImageStorage.isArchieDropProfile(profile);
+
+    if (useArchieDrop) {
+      const status = await ArchieDropService.getStatus();
+      if (!status.installed || !status.authenticated) {
+        fatalError = status.error || ArchieDropService.NOT_RUNNING_MSG;
+        sendStatus = { active: false, title: '', currentIdx: 0, total: 0, successCount: 0, failCount: 0, currentUrl: '' };
+        chrome.notifications.create({
+          type: 'basic',
+          iconUrl: 'icons/icon-128.png',
+          title: status.installed ? 'Archie Drop Sign-In Required' : 'Archie Drop Not Running',
+          message: fatalError
+        });
+        return;
+      }
+    } else if (!profile || !profile.botToken || !profile.chatId) {
+      fatalError = 'Please set your Telegram Bot Token & Chat ID in settings first, or select Archie Drop (Local Box).';
+      sendStatus = { active: false, title: '', currentIdx: 0, total: 0, successCount: 0, failCount: 0, currentUrl: '' };
       chrome.notifications.create({
         type: 'basic',
         iconUrl: 'icons/icon-128.png',
-        title: status.installed ? 'Archie Drop Sign-In Required' : 'Archie Drop Not Running',
-        message: errMsg
+        title: 'Configuration Needed',
+        message: fatalError
       });
       return;
     }
-  } else if (!profile || !profile.botToken || !profile.chatId) {
-    chrome.notifications.create({
-      type: 'basic',
-      iconUrl: 'icons/icon-128.png',
-      title: 'Configuration Needed',
-      message: 'Please set your Telegram Bot Token & Chat ID in settings first, or select Archie Drop (Local Box).'
-    });
-    return;
-  }
 
-  // This extension queues URLs. Image entries stay image URLs and are not uploaded as files.
-  profile = { ...profile, sendOnlyUrl: true };
+    // This extension queues URLs. Image entries stay image URLs and are not uploaded as files.
+    profile = { ...profile, sendOnlyUrl: true };
 
-  const images = await ImageStorage.getImages();
-  const targetItems = images.filter(img => targetIds.includes(img.id));
+    const idSet = new Set(Array.isArray(targetIds) ? targetIds : []);
+    const images = await ImageStorage.getImages();
+    let targetItems = images.filter(img => idSet.has(img.id));
 
-  if (targetItems.length === 0) return;
+    if (targetItems.length === 0 && Array.isArray(fallbackItems) && fallbackItems.length > 0) {
+      targetItems = fallbackItems.filter(item => item && item.url);
+    }
 
-  isSending = true;
-  abortSend = false;
-  sendStatus = {
-    active: true,
-    title: title || (useArchieDrop ? 'Sending to Archie Drop' : 'Sending URLs'),
-    currentIdx: 0,
-    total: targetItems.length,
-    successCount: 0,
-    failCount: 0,
-    currentUrl: ''
-  };
+    if (targetItems.length === 0) {
+      fatalError = 'No matching queued URLs found to send.';
+      sendStatus = { active: false, title: '', currentIdx: 0, total: 0, successCount: 0, failCount: 0, currentUrl: '' };
+      return;
+    }
 
-  startKeepAlive();
+    sendStatus = {
+      active: true,
+      title: title || (useArchieDrop ? 'Sending to Archie Drop' : 'Sending URLs'),
+      currentIdx: 0,
+      total: targetItems.length,
+      successCount: 0,
+      failCount: 0,
+      currentUrl: ''
+    };
 
-  try {
+    startKeepAlive();
+
     if (useArchieDrop) {
       const BATCH_SIZE = 25;
       for (let i = 0; i < targetItems.length; i += BATCH_SIZE) {
@@ -264,12 +281,13 @@ async function runBackgroundSend(targetIds, title) {
         const result = await ArchieDropService.sendUrls(chunk.map(item => item.url));
         if (result.success) {
           for (const item of chunk) {
-            await ImageStorage.markStatus(item.id, 'sent');
+            if (item.id) await ImageStorage.markStatus(item.id, 'sent');
           }
           sendStatus.successCount += chunk.length;
         } else {
+          fatalError = result.error || ArchieDropService.NOT_RUNNING_MSG;
           for (const item of chunk) {
-            await ImageStorage.markStatus(item.id, 'failed', result.error);
+            if (item.id) await ImageStorage.markStatus(item.id, 'failed', fatalError);
           }
           sendStatus.failCount += chunk.length;
           if (result.notInstalled) {
@@ -377,23 +395,28 @@ async function runBackgroundSend(targetIds, title) {
     }
   } catch (err) {
     console.error('Error during bulk send:', err);
+    fatalError = err?.message || 'Unexpected error during send.';
   } finally {
     isSending = false;
     sendStatus.active = false;
     stopKeepAlive();
 
-    chrome.runtime.sendMessage({ type: 'BULK_SEND_FINISHED', status: sendStatus, aborted: abortSend }).catch(() => {});
+    emitFinished(abortSend || Boolean(fatalError && sendStatus.successCount === 0), fatalError);
 
-    const msg = abortSend
-      ? `Queue paused (${sendStatus.successCount} sent, ${sendStatus.failCount} failed).`
-      : `URL send complete: ${sendStatus.successCount} sent, ${sendStatus.failCount} failed.`;
+    if (sendStatus.total > 0) {
+      const msg = fatalError && sendStatus.successCount === 0
+        ? fatalError
+        : abortSend
+          ? `Queue paused (${sendStatus.successCount} sent, ${sendStatus.failCount} failed).`
+          : `URL send complete: ${sendStatus.successCount} sent, ${sendStatus.failCount} failed.`;
 
-    chrome.notifications.create({
-      type: 'basic',
-      iconUrl: 'icons/icon-128.png',
-      title: 'URL Send Finished',
-      message: msg
-    });
+      chrome.notifications.create({
+        type: 'basic',
+        iconUrl: 'icons/icon-128.png',
+        title: 'URL Send Finished',
+        message: msg
+      });
+    }
   }
 }
 
@@ -421,7 +444,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ success: true });
       } else if (message.type === 'START_BULK_SEND') {
         if (!isSending) {
-          runBackgroundSend(message.targetIds, message.title);
+          runBackgroundSend(message.targetIds, message.title, message.items || []);
           sendResponse({ success: true });
         } else {
           sendResponse({ success: false, error: 'Already sending' });
