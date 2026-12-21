@@ -159,6 +159,25 @@
   user-select: none;
 }
 
+/* 9GAG post action bar */
+.archie-drop-btn--9gag {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(128, 128, 128, 0.28);
+  color: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  margin-left: 6px;
+  flex-shrink: 0;
+}
+
+.archie-drop-btn--9gag:hover {
+  border-color: #6366f1;
+  background-color: rgba(99, 102, 241, 0.14);
+  color: #818cf8;
+}
+
 /* Flying orb animation */
 .archie-fly-orb {
   position: fixed;

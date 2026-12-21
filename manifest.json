@@ -59,7 +59,9 @@
         "https://www.threads.com/*",
         "https://threads.com/*",
         "https://www.youtube.com/*",
-        "https://m.youtube.com/*"
+        "https://m.youtube.com/*",
+        "https://9gag.com/*",
+        "https://www.9gag.com/*"
       ],
       "css": ["content/inject.css"],
       "js": ["content/inject.js"],

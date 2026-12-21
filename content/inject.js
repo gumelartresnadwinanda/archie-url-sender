@@ -353,6 +353,42 @@
     }
   }
 
+  function extract9gagUrl(article) {
+    if (article) {
+      const link = article.querySelector('a[href*="/gag/"]');
+      if (link) {
+        const href = link.getAttribute("href") || "";
+        const m = href.match(/\/gag\/([A-Za-z0-9]+)/);
+        if (m) return `https://9gag.com/gag/${m[1]}`;
+      }
+      const idAttr = article.getAttribute("id") || "";
+      const idMatch = idAttr.match(/^jsid-post-([A-Za-z0-9]+)/);
+      if (idMatch) return `https://9gag.com/gag/${idMatch[1]}`;
+    }
+    const locMatch = location.pathname.match(/\/gag\/([A-Za-z0-9]+)/);
+    if (locMatch) return `https://9gag.com/gag/${locMatch[1]}`;
+    return location.href.split("?")[0];
+  }
+
+  function scan9gag() {
+    const articles = document.querySelectorAll("article");
+    for (const article of articles) {
+      const bar =
+        article.querySelector(".post-afterbar-a") ||
+        article.querySelector(".post-afterbar") ||
+        article.querySelector(".post-action") ||
+        article.querySelector('a[href*="#comment"]')?.parentElement;
+      if (!bar || bar.hasAttribute(INJECTED_ATTR)) continue;
+      bar.setAttribute(INJECTED_ATTR, "1");
+      const btn = createDropButton(
+        "archie-drop-btn--9gag",
+        () => extract9gagUrl(article),
+        "Archie"
+      );
+      bar.appendChild(btn);
+    }
+  }
+
   function scan() {
     if (HOST === "x.com" || HOST === "twitter.com") {
       scanX();
@@ -364,6 +400,8 @@
       scanThreads();
     } else if (HOST === "youtube.com") {
       scanYouTube();
+    } else if (HOST === "9gag.com") {
+      scan9gag();
     }
   }
 
