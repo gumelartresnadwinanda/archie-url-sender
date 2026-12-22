@@ -1709,3 +1709,93 @@ body[data-capture-mode="link"] .empty-kind-link { display: block; }
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
+
+/* ─── Side Panel Responsive Layout ────────────────────────────────────────── */
+html {
+  width: 100%;
+  height: 100%;
+}
+
+body {
+  width: 100%;
+  min-width: 0;
+  height: 100vh;
+  min-height: 100vh;
+  max-height: none;
+}
+
+.app-container {
+  width: 100%;
+  height: 100vh;
+  min-height: 0;
+}
+
+.app-header {
+  gap: 8px;
+}
+
+.header-left,
+.header-titles,
+.header-top-line {
+  min-width: 0;
+}
+
+.header-left {
+  flex: 1;
+}
+
+.app-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tab-domain-badge {
+  max-width: 110px;
+  flex-shrink: 1;
+}
+
+.header-actions {
+  flex-shrink: 0;
+}
+
+.filter-actions-row {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.search-wrap-mini {
+  min-width: 120px;
+  max-width: none;
+  flex: 1 1 120px;
+}
+
+.gallery-subbar {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.image-grid {
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+}
+
+.app-footer {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.footer-left {
+  flex: 1 1 150px;
+}
+
+.footer-right {
+  flex: 1 1 140px;
+}
+
+.settings-drawer {
+  top: 0;
+}
+
+.lightbox-content img {
+  max-height: 75vh;
+}

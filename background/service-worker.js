@@ -15,8 +15,24 @@ const CONTEXT_MENU_IDS = {
   DROP_DIRECT: 'bis_send_archie_drop'
 };
 
+async function configureSidePanel() {
+  if (!chrome.sidePanel?.setPanelBehavior) return;
+  try {
+    await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+  } catch (err) {
+    console.warn('Failed to configure side panel behavior:', err);
+  }
+}
+
+configureSidePanel();
+
+chrome.runtime.onStartup.addListener(async () => {
+  await configureSidePanel();
+});
+
 // Setup Context Menus
 chrome.runtime.onInstalled.addListener(async () => {
+  await configureSidePanel();
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: CONTEXT_MENU_IDS.DROP_DIRECT,

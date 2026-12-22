@@ -10,6 +10,7 @@ Extract images from web pages, filter with interactive size sliders, and dispatc
 Archie URL Sender collects a page link or image URLs from the current webpage, lets you review and filter the queue, and sends the selected URLs to Telegram chats, channels, or forum topics.
 
 ### Key Features:
+- **Pinnable Side Panel:** Keep the extension open and pinned in your browser sidebar while browsing and switching tabs.
 - **Instant Page Scan:** Detects images from img elements, srcset attributes, picture sources, CSS background images, and linked full-resolution photos.
 - **Interactive Dimension Sliders:** Drag the Min Width and Min Height sliders to dynamically isolate high-resolution wallpapers, graphics, and photos from small icons or tracking pixels.
 - **Quick Preset Buttons:** Jump to All, >100px, >400px, or >1080px (HD) with a single tap.

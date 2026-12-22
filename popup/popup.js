@@ -385,6 +385,37 @@ document.addEventListener('DOMContentLoaded', () => {
         render();
       }
     });
+
+    // 15. Keep active tab badge synced while pinned in the side panel
+    chrome.tabs?.onActivated?.addListener(() => {
+      refreshActiveTabInfo();
+    });
+
+    chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
+      if (tab?.active && (changeInfo.url || changeInfo.status === 'complete')) {
+        refreshActiveTabInfo();
+      }
+    });
+  }
+
+  async function refreshActiveTabInfo() {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      activeTab = tab || null;
+      if (tabDomainBadge) {
+        if (activeTab?.url) {
+          try {
+            tabDomainBadge.textContent = new URL(activeTab.url).hostname.replace(/^www\./, '');
+          } catch {
+            tabDomainBadge.textContent = 'Active Tab';
+          }
+        } else {
+          tabDomainBadge.textContent = 'Active Tab';
+        }
+      }
+    } catch {
+      // Ignore transient tab query errors during window/tab switches
+    }
   }
 
   // ─── Slider Handlers ───────────────────────────────────────────────────────
@@ -431,16 +462,7 @@ document.addEventListener('DOMContentLoaded', () => {
   async function startApp() {
     try {
       // 1. Get active tab info for header badge
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      activeTab = tab || null;
-
-      if (activeTab?.url) {
-        try {
-          if (tabDomainBadge) tabDomainBadge.textContent = new URL(activeTab.url).hostname.replace(/^www\./, '');
-        } catch {
-          if (tabDomainBadge) tabDomainBadge.textContent = 'Active Tab';
-        }
-      }
+      await refreshActiveTabInfo();
 
       const savedMode = await chrome.storage.local.get('unified_capture_mode');
       captureMode = savedMode.unified_capture_mode === 'link' ? 'link' : 'image';
