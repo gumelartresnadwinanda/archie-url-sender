@@ -51,7 +51,7 @@
     }
   }
 
-  async function sendUrls(urls, category = '', timeoutMs = 20000) {
+  async function sendUrls(urls, optionsOrCategory = '', timeoutMs = 20000) {
     const list = (Array.isArray(urls) ? urls : [urls])
       .map(u => String(u || '').trim())
       .filter(u => /^https?:\/\//i.test(u));
@@ -60,16 +60,28 @@
       return { success: false, error: 'No valid HTTP(S) URLs to send.' };
     }
 
+    const opts = (optionsOrCategory && typeof optionsOrCategory === 'object')
+      ? optionsOrCategory
+      : { category: optionsOrCategory };
+
+    const payload = {
+      urls: list,
+      category: String(opts.category || '').trim()
+    };
+
+    const creator = String(opts.creator || '').trim();
+    const albumName = String(opts.albumName || opts.album || '').trim();
+    if (creator) payload.creator = creator;
+    if (albumName) payload.album = albumName;
+
+    const effectiveTimeout = Math.min(120000, Math.max(timeoutMs, 30000 + list.length * 250));
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), effectiveTimeout);
     try {
       const resp = await fetch(`${BRIDGE_BASE}/drop`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          urls: list,
-          category: String(category || '').trim()
-        }),
+        body: JSON.stringify(payload),
         signal: controller.signal
       });
       const data = await resp.json().catch(() => ({}));

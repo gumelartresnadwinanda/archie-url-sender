@@ -1,16 +1,25 @@
 /**
- * Archie URL Sender popup script
- * User-triggered scanning, persistent image list across tab switches,
- * and reliable background dispatch via Service Worker.
+ * Archie URL Sender side panel script
+ * Unified 3-tab workflow (Scan | Folders | Links), visual Include/Exclude container pickers,
+ * per-site rule memory, persistent folders, and background dispatch to Telegram / Archie Drop.
  */
 
 document.addEventListener('DOMContentLoaded', () => {
   // ─── State ─────────────────────────────────────────────────────────────────
   let tabImages = [];
-  let captureMode = 'image';
+  let scanDraftImages = [];
+  let mainTab = 'scan'; // 'scan' | 'folders' | 'links'
+  let folders = [];
+  let activeFolderId = ImageStorage.DEFAULT_FOLDER_ID;
+  let folderFilterId = ImageStorage.DEFAULT_FOLDER_ID; // folder id or '__all__'
+  let folderFormMode = null; // null | 'create' | 'rename'
+  let activeHostname = '';
+  let activeSiteRules = { include: null, excludes: [] };
+  let pickingMode = null; // null | 'include' | 'exclude'
+  let filtersOpen = false;
   let selectedIds = new Set();
   let currentFilter = 'all'; // 'all' | 'pending' | 'sent'
-  let viewMode = 'grid'; // 'grid' (3 columns) | 'large' (1 column)
+  let viewMode = 'grid'; // 'grid' | 'large'
   let searchQuery = '';
   let minWidth = 0;
   let minHeight = 0;
@@ -21,53 +30,79 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // ─── DOM Elements ──────────────────────────────────────────────────────────
   const tabDomainBadge = document.getElementById('tabDomainBadge');
-  const unsentBadgeText = document.getElementById('unsentBadgeText');
   const alertBanner = document.getElementById('alertBanner');
   const btnScanTab = document.getElementById('btnScanTab');
   const scanBtnLabel = document.getElementById('scanBtnLabel');
-  const captureModeButtons = document.querySelectorAll('[data-capture-mode]');
-  const emptyStateTitle = document.getElementById('emptyStateTitle');
-  const emptyStateCopy = document.getElementById('emptyStateCopy');
+  const mainNavTabs = document.querySelectorAll('[data-main-tab]');
+  const scanViewCount = document.getElementById('scanViewCount');
+  const foldersViewCount = document.getElementById('foldersViewCount');
+  const linksViewCount = document.getElementById('linksViewCount');
 
-  // Sliders
+  // Scope & Pickers
+  const btnPickInclude = document.getElementById('btnPickInclude');
+  const pickIncludeLabel = document.getElementById('pickIncludeLabel');
+  const btnPickExclude = document.getElementById('btnPickExclude');
+  const pickExcludeLabel = document.getElementById('pickExcludeLabel');
+  const scopeChipsBar = document.getElementById('scopeChipsBar');
+
+  // Folders & Inline Form
+  const foldersViewSelect = document.getElementById('foldersViewSelect');
+  const targetFolderSelect = document.getElementById('targetFolderSelect');
+  const btnNewFolderTop = document.getElementById('btnNewFolderTop');
+  const btnNewFolderFooter = document.getElementById('btnNewFolderFooter');
+  const btnRenameFolder = document.getElementById('btnRenameFolder');
+  const btnDeleteFolder = document.getElementById('btnDeleteFolder');
+  const folderInlineForm = document.getElementById('folderInlineForm');
+  const folderNameInput = document.getElementById('folderNameInput');
+  const btnConfirmFolderForm = document.getElementById('btnConfirmFolderForm');
+  const btnCancelFolderForm = document.getElementById('btnCancelFolderForm');
+
+  // Filters & View
+  const btnToggleFiltersScan = document.getElementById('btnToggleFiltersScan');
+  const btnToggleFiltersFolders = document.getElementById('btnToggleFiltersFolders');
+  const filterDrawer = document.getElementById('filterDrawer');
+  const statusFilterRow = document.getElementById('statusFilterRow');
+  const segFilterBtns = document.querySelectorAll('.seg-btn[data-filter]');
+  const searchInput = document.getElementById('searchInput');
+  const linksSearchInput = document.getElementById('linksSearchInput');
   const widthSlider = document.getElementById('widthSlider');
   const heightSlider = document.getElementById('heightSlider');
   const widthValueBadge = document.getElementById('widthValueBadge');
   const heightValueBadge = document.getElementById('heightValueBadge');
-  const btnToggleSizeFilters = document.getElementById('btnToggleSizeFilters');
-  const showingCountText = document.getElementById('showingCountText');
-
-  // Selection & Filters
-  const selectAllCheckbox = document.getElementById('selectAllCheckbox');
-  const btnSelectAllFiltered = document.getElementById('btnSelectAllFiltered');
-  const btnDeselectAll = document.getElementById('btnDeselectAll');
-  const filterTabs = document.querySelectorAll('.mini-tab');
-  const searchInput = document.getElementById('searchInput');
   const btnViewGrid = document.getElementById('btnViewGrid');
   const btnViewLarge = document.getElementById('btnViewLarge');
 
-  // Floating Selection Bar
+  // Selection & Gallery
+  const selectAllCheckbox = document.getElementById('selectAllCheckbox');
+  const showingCountText = document.getElementById('showingCountText');
+  const btnDeselectAll = document.getElementById('btnDeselectAll');
   const selectionBar = document.getElementById('selectionBar');
   const selectedCountText = document.getElementById('selectedCountText');
+  const btnSaveSelectedToFolder = document.getElementById('btnSaveSelectedToFolder');
   const btnSendSelected = document.getElementById('btnSendSelected');
   const btnDeleteSelected = document.getElementById('btnDeleteSelected');
-
-  // Gallery Area
   const imageGrid = document.getElementById('imageGrid');
   const emptyState = document.getElementById('emptyState');
+  const emptyStateTitle = document.getElementById('emptyStateTitle');
+  const emptyStateCopy = document.getElementById('emptyStateCopy');
   const noMatchState = document.getElementById('noMatchState');
 
-  // Footer Actions
+  // Footer
+  const archieMetaRow = document.getElementById('archieMetaRow');
+  const archieCreatorInput = document.getElementById('archieCreatorInput');
+  const archieAlbumInput = document.getElementById('archieAlbumInput');
   const activeProfileSelect = document.getElementById('activeProfileSelect');
+  const btnSaveToFolderMain = document.getElementById('btnSaveToFolderMain');
+  const saveToFolderBtnText = document.getElementById('saveToFolderBtnText');
   const btnSendAllUnsent = document.getElementById('btnSendAllUnsent');
   const sendAllBtnText = document.getElementById('sendAllBtnText');
-  const btnClearSent = document.getElementById('btnClearSent');
-  const btnClearAll = document.getElementById('btnClearAll');
 
   // Settings / Profiles Drawer
   const btnToggleSettings = document.getElementById('btnToggleSettings');
   const settingsDrawer = document.getElementById('settingsDrawer');
   const btnCloseSettings = document.getElementById('btnCloseSettings');
+  const btnClearSent = document.getElementById('btnClearSent');
+  const btnClearAll = document.getElementById('btnClearAll');
   const profileListSection = document.getElementById('profileListSection');
   const profileListContainer = document.getElementById('profileListContainer');
   const btnAddProfile = document.getElementById('btnAddProfile');
@@ -96,198 +131,273 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnSaveProfileEdit = document.getElementById('btnSaveProfileEdit');
   const profileTestResult = document.getElementById('profileTestResult');
 
-  // Progress Overlay
+  // Progress & Lightbox
   const progressOverlay = document.getElementById('progressOverlay');
   const progressTitle = document.getElementById('progressTitle');
   const progressStep = document.getElementById('progressStep');
   const progressBarFill = document.getElementById('progressBarFill');
   const progressCurrentUrl = document.getElementById('progressCurrentUrl');
   const btnCancelSend = document.getElementById('btnCancelSend');
-
-  // Lightbox Modal
   const lightboxModal = document.getElementById('lightboxModal');
   const lightboxImg = document.getElementById('lightboxImg');
   const lightboxDims = document.getElementById('lightboxDims');
   const lightboxTitle = document.getElementById('lightboxTitle');
   const btnCloseLightbox = document.getElementById('btnCloseLightbox');
 
-  // ─── Attach Event Listeners ────────────────────────────────────────────────
   bindEventListeners();
-
-  // ─── Initialize Async Data ─────────────────────────────────────────────────
   startApp();
 
+  // ─── Event Listeners ───────────────────────────────────────────────────────
   function bindEventListeners() {
-    captureModeButtons.forEach(button => {
-      button.addEventListener('click', async () => {
-        captureMode = button.dataset.captureMode === 'link' ? 'link' : 'image';
-        if (chrome.storage?.local) {
-          await chrome.storage.local.set({ unified_capture_mode: captureMode });
-        }
-        applyCaptureMode();
+    // 1. Primary 3-tab Navigation
+    mainNavTabs.forEach(tabBtn => {
+      tabBtn.addEventListener('click', async () => {
+        const next = tabBtn.dataset.mainTab;
+        if (!next || next === mainTab) return;
+        mainTab = next;
         selectedIds.clear();
+        closeFolderInlineForm();
+        if (mainTab === 'links') {
+          filtersOpen = false;
+        }
+        if (chrome.storage?.local) {
+          await chrome.storage.local.set({ unified_main_tab: mainTab });
+        }
+        applyTabState();
+        renderFolderControls();
         render();
       });
     });
 
-    // 1. Dimension Sliders
-    if (widthSlider) widthSlider.addEventListener('input', onSliderInput);
-    if (heightSlider) heightSlider.addEventListener('input', onSliderInput);
-    if (btnToggleSizeFilters) {
-      btnToggleSizeFilters.addEventListener('click', () => {
-        const isOpen = document.body.classList.toggle('size-filters-open');
-        btnToggleSizeFilters.setAttribute('aria-expanded', String(isOpen));
-      });
-    }
+    // 2. Include & Exclude Container Pickers
+    btnPickInclude?.addEventListener('click', () => {
+      if (pickingMode === 'include') cancelContainerPicker();
+      else startContainerPicker('include');
+    });
 
-    // 2. Selection Actions
-    if (selectAllCheckbox) {
-      selectAllCheckbox.addEventListener('change', () => {
-        const filtered = getFilteredImages();
-        if (selectAllCheckbox.checked) {
-          filtered.forEach(img => selectedIds.add(img.id));
-        } else {
-          filtered.forEach(img => selectedIds.delete(img.id));
-        }
+    btnPickExclude?.addEventListener('click', () => {
+      if (pickingMode === 'exclude') cancelContainerPicker();
+      else startContainerPicker('exclude');
+    });
+
+    // 3. Filter Drawer Toggles
+    const toggleFilters = () => {
+      filtersOpen = !filtersOpen;
+      updateFilterDrawerUI();
+    };
+    btnToggleFiltersScan?.addEventListener('click', toggleFilters);
+    btnToggleFiltersFolders?.addEventListener('click', toggleFilters);
+
+    // 4. Status Segmented Filter (shared across Folders drawer & Links toolbar)
+    segFilterBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentFilter = btn.dataset.filter || 'all';
+        segFilterBtns.forEach(b => b.classList.toggle('active', b.dataset.filter === currentFilter));
+        updateFilterDrawerUI();
         render();
       });
-    }
+    });
 
-    if (btnSelectAllFiltered) {
-      btnSelectAllFiltered.addEventListener('click', () => {
-        const filtered = getFilteredImages();
-        filtered.forEach(img => selectedIds.add(img.id));
-        render();
-      });
-    }
+    // 5. Search Inputs
+    const onSearchChange = (val) => {
+      searchQuery = val.trim();
+      if (searchInput && searchInput.value !== val) searchInput.value = val;
+      if (linksSearchInput && linksSearchInput.value !== val) linksSearchInput.value = val;
+      updateFilterDrawerUI();
+      render();
+    };
+    searchInput?.addEventListener('input', e => onSearchChange(e.target.value));
+    linksSearchInput?.addEventListener('input', e => onSearchChange(e.target.value));
 
-    if (btnDeselectAll) {
-      btnDeselectAll.addEventListener('click', () => {
+    // 6. Sliders & Layout View
+    widthSlider?.addEventListener('input', onSliderInput);
+    heightSlider?.addEventListener('input', onSliderInput);
+
+    btnViewGrid?.addEventListener('click', () => {
+      viewMode = 'grid';
+      btnViewGrid.classList.add('active');
+      btnViewLarge?.classList.remove('active');
+      render();
+    });
+
+    btnViewLarge?.addEventListener('click', () => {
+      viewMode = 'large';
+      btnViewLarge.classList.add('active');
+      btnViewGrid?.classList.remove('active');
+      render();
+    });
+
+    // 7. Folder Selectors & CRUD
+    foldersViewSelect?.addEventListener('change', async (e) => {
+      const val = e.target.value;
+      folderFilterId = val;
+      if (val !== '__all__') {
+        activeFolderId = val;
+        await ImageStorage.setActiveFolderId(activeFolderId);
+      }
+      selectedIds.clear();
+      renderFolderControls();
+      render();
+    });
+
+    targetFolderSelect?.addEventListener('change', async (e) => {
+      activeFolderId = e.target.value || ImageStorage.DEFAULT_FOLDER_ID;
+      folderFilterId = activeFolderId;
+      await ImageStorage.setActiveFolderId(activeFolderId);
+      renderFolderControls();
+      render();
+    });
+
+    btnNewFolderTop?.addEventListener('click', () => openFolderInlineForm('create'));
+    btnNewFolderFooter?.addEventListener('click', () => openFolderInlineForm('create'));
+    btnRenameFolder?.addEventListener('click', () => {
+      if (mainTab !== 'folders' || folderFilterId === '__all__') return;
+      openFolderInlineForm('rename');
+    });
+
+    btnDeleteFolder?.addEventListener('click', async () => {
+      if (mainTab !== 'folders' || folderFilterId === '__all__' || folderFilterId === ImageStorage.DEFAULT_FOLDER_ID) return;
+      const folder = folders.find(f => f.id === folderFilterId);
+      if (!folder) return;
+      const count = getFolderImageCount(folder.id);
+      const msg = count > 0
+        ? `Delete folder "${folder.name}" and its ${count} saved image URL(s)?`
+        : `Delete empty folder "${folder.name}"?`;
+      if (!confirm(msg)) return;
+      try {
+        folders = await ImageStorage.deleteFolder(folder.id);
+        activeFolderId = await ImageStorage.getActiveFolderId();
+        folderFilterId = activeFolderId;
+        tabImages = await ImageStorage.getImages();
         selectedIds.clear();
+        renderFolderControls();
         render();
-      });
-    }
+        showAlert(`Deleted folder "${folder.name}".`, 'info');
+      } catch (err) {
+        showAlert(err.message || 'Could not delete folder.', 'error');
+      }
+    });
 
-    if (btnDeleteSelected) {
-      btnDeleteSelected.addEventListener('click', async () => {
-        if (selectedIds.size === 0) return;
+    btnConfirmFolderForm?.addEventListener('click', handleConfirmFolderForm);
+    btnCancelFolderForm?.addEventListener('click', closeFolderInlineForm);
+    folderNameInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        handleConfirmFolderForm();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeFolderInlineForm();
+      }
+    });
+
+    // 8. Selection Controls
+    selectAllCheckbox?.addEventListener('change', () => {
+      const filtered = getFilteredImages();
+      if (selectAllCheckbox.checked) filtered.forEach(img => selectedIds.add(img.id));
+      else filtered.forEach(img => selectedIds.delete(img.id));
+      render();
+    });
+
+    btnDeselectAll?.addEventListener('click', () => {
+      selectedIds.clear();
+      render();
+    });
+
+    btnSaveSelectedToFolder?.addEventListener('click', async () => {
+      if (mainTab !== 'scan' || selectedIds.size === 0) return;
+      const chosen = scanDraftImages.filter(img => selectedIds.has(img.id));
+      await saveScanImagesToFolder(chosen);
+    });
+
+    btnSaveToFolderMain?.addEventListener('click', async () => {
+      if (mainTab !== 'scan') return;
+      const targets = selectedIds.size > 0
+        ? scanDraftImages.filter(img => selectedIds.has(img.id))
+        : getFilteredImages();
+      if (targets.length === 0) {
+        showAlert('Scan a page first to collect image URLs.', 'info');
+        return;
+      }
+      await saveScanImagesToFolder(targets);
+    });
+
+    btnDeleteSelected?.addEventListener('click', async () => {
+      if (selectedIds.size === 0) return;
+      if (mainTab === 'scan') {
+        scanDraftImages = scanDraftImages.filter(img => !selectedIds.has(img.id));
+        selectedIds.clear();
+        await ImageStorage.saveScanDraft(scanDraftImages);
+      } else {
         tabImages = tabImages.filter(img => !selectedIds.has(img.id));
         selectedIds.clear();
         await ImageStorage.saveImages(tabImages);
-        render();
-      });
-    }
-
-    // 3. Status Tabs & Search
-    filterTabs.forEach(tab => {
-      tab.addEventListener('click', () => {
-        filterTabs.forEach(t => t.classList.remove('active'));
-        tab.classList.add('active');
-        currentFilter = tab.dataset.filter;
-        render();
-      });
+      }
+      renderFolderControls();
+      render();
     });
 
-    if (searchInput) {
-      searchInput.addEventListener('input', (e) => {
-        searchQuery = e.target.value.trim();
-        render();
-      });
-    }
+    // 9. Scan / Send Actions
+    btnScanTab?.addEventListener('click', () => scanCurrentTab());
+    btnSendAllUnsent?.addEventListener('click', handleSendTrigger);
+    btnSendSelected?.addEventListener('click', handleSendTrigger);
 
-    // View mode toggle (grid vs one large item)
-    if (btnViewGrid) {
-      btnViewGrid.addEventListener('click', () => {
-        viewMode = 'grid';
-        btnViewGrid.classList.add('active');
-        if (btnViewLarge) btnViewLarge.classList.remove('active');
-        if (imageGrid) imageGrid.classList.remove('view-large');
-      });
-    }
+    // 10. Profile Selector & Archie Archive Optional Metadata
+    activeProfileSelect?.addEventListener('change', async (e) => {
+      const id = e.target.value;
+      await ImageStorage.setActiveProfileId(id);
+      activeProfile = profiles.find(p => p.id === id) || null;
+      syncArchieMetaUI();
+      showAlert(`Active destination: "${activeProfile?.name || 'Default'}"`, 'info');
+    });
 
-    if (btnViewLarge) {
-      btnViewLarge.addEventListener('click', () => {
-        viewMode = 'large';
-        btnViewLarge.classList.add('active');
-        if (btnViewGrid) btnViewGrid.classList.remove('active');
-        if (imageGrid) imageGrid.classList.add('view-large');
-      });
-    }
-
-    // 4. Scan Button (Manual trigger only)
-    if (btnScanTab) btnScanTab.addEventListener('click', scanCurrentTab);
-
-    // 5. Send Buttons (Background dispatch)
-    if (btnSendAllUnsent) btnSendAllUnsent.addEventListener('click', handleSendTrigger);
-    if (btnSendSelected) btnSendSelected.addEventListener('click', handleSendTrigger);
-
-    // 6. Profile Selector
-    if (activeProfileSelect) {
-      activeProfileSelect.addEventListener('change', async (e) => {
-        const id = e.target.value;
-        await ImageStorage.setActiveProfileId(id);
-        activeProfile = profiles.find(p => p.id === id) || null;
-        showAlert(`Active profile: "${activeProfile?.name || 'Default'}"`, 'info');
-      });
-    }
-
-    // 7. Settings Drawer
-    if (btnToggleSettings) {
-      btnToggleSettings.addEventListener('click', () => {
-        if (settingsDrawer) {
-          if (settingsDrawer.classList.contains('hidden')) {
-            settingsDrawer.classList.remove('hidden');
-          } else {
-            settingsDrawer.classList.add('hidden');
-          }
+    const onArchieMetaInput = () => {
+      const creator = archieCreatorInput?.value || '';
+      const albumName = archieAlbumInput?.value || '';
+      if (mainTab === 'folders' && folderFilterId && folderFilterId !== '__all__') {
+        const folder = folders.find(f => f.id === folderFilterId);
+        if (folder) {
+          folder.creator = creator.trim();
+          folder.albumName = albumName.trim();
         }
-      });
-    }
+        ImageStorage.updateFolderMeta(folderFilterId, { creator, albumName }).catch(() => {});
+      } else {
+        ImageStorage.saveArchieMeta({ creator, albumName }).catch(() => {});
+      }
+    };
+    archieCreatorInput?.addEventListener('input', onArchieMetaInput);
+    archieAlbumInput?.addEventListener('input', onArchieMetaInput);
 
-    if (btnCloseSettings) {
-      btnCloseSettings.addEventListener('click', () => {
-        if (settingsDrawer) settingsDrawer.classList.add('hidden');
-      });
-    }
+    // 11. Settings Drawer & Profiles
+    btnToggleSettings?.addEventListener('click', () => settingsDrawer?.classList.toggle('hidden'));
+    btnCloseSettings?.addEventListener('click', () => settingsDrawer?.classList.add('hidden'));
+    btnAddProfile?.addEventListener('click', () => openProfileEdit(null));
+    btnCancelProfileEdit?.addEventListener('click', closeProfileEdit);
+    btnSaveProfileEdit?.addEventListener('click', handleSaveProfile);
+    btnTestProfileConnection?.addEventListener('click', handleTestProfileConnection);
+    btnToggleEditTokenVisibility?.addEventListener('click', () => {
+      if (editBotToken) editBotToken.type = editBotToken.type === 'password' ? 'text' : 'password';
+    });
 
-    // 8. Profile Edit & Test Actions
-    if (btnAddProfile) btnAddProfile.addEventListener('click', () => openProfileEdit(null));
-    if (btnCancelProfileEdit) btnCancelProfileEdit.addEventListener('click', closeProfileEdit);
-    if (btnSaveProfileEdit) btnSaveProfileEdit.addEventListener('click', handleSaveProfile);
-    if (btnTestProfileConnection) btnTestProfileConnection.addEventListener('click', handleTestProfileConnection);
-    if (btnToggleEditTokenVisibility) {
-      btnToggleEditTokenVisibility.addEventListener('click', () => {
-        if (editBotToken) editBotToken.type = editBotToken.type === 'password' ? 'text' : 'password';
-      });
-    }
-
-    if (btnExportProfiles) {
-      btnExportProfiles.addEventListener('click', async () => {
-        try {
-          const config = await ImageStorage.exportConfig();
-          const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-          downloadJsonFile(`archie-profiles-${timestamp}.json`, config);
-          showAlert('Profiles configuration exported.', 'success');
-        } catch (err) {
-          showAlert('Export failed: ' + err.message, 'error');
-        }
-      });
-    }
+    btnExportProfiles?.addEventListener('click', async () => {
+      try {
+        const config = await ImageStorage.exportConfig();
+        const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        downloadJsonFile(`archie-profiles-${timestamp}.json`, config);
+        showAlert('Profiles exported.', 'success');
+      } catch (err) {
+        showAlert('Export failed: ' + err.message, 'error');
+      }
+    });
 
     if (btnImportProfiles && popupImportFileInput) {
-      btnImportProfiles.addEventListener('click', () => {
-        popupImportFileInput.click();
-      });
-
+      btnImportProfiles.addEventListener('click', () => popupImportFileInput.click());
       popupImportFileInput.addEventListener('change', async (e) => {
         const file = e.target.files && e.target.files[0];
         if (!file) return;
-
         const reader = new FileReader();
         reader.onload = async (evt) => {
           try {
-            const content = evt.target.result;
-            const res = await ImageStorage.importConfig(content, { merge: true });
+            const res = await ImageStorage.importConfig(evt.target.result, { merge: true });
             await loadProfiles();
             showAlert(`Imported ${res.importedCount} new, updated ${res.updatedCount} profile(s).`, 'success');
           } catch (err) {
@@ -304,63 +414,72 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    // 9. Lightbox
-    function closeLightboxModal() {
+    // 12. Clear Queue
+    btnClearSent?.addEventListener('click', async () => {
+      tabImages = tabImages.filter(img => img.status !== 'sent');
+      await ImageStorage.saveImages(tabImages);
+      renderFolderControls();
+      render();
+    });
+
+    btnClearAll?.addEventListener('click', async () => {
+      tabImages = [];
+      scanDraftImages = [];
+      selectedIds.clear();
+      await ImageStorage.saveImages([]);
+      await ImageStorage.saveScanDraft([]);
+      renderFolderControls();
+      render();
+    });
+
+    // 13. Cancel Background Send
+    btnCancelSend?.addEventListener('click', () => {
+      btnCancelSend.disabled = true;
+      btnCancelSend.textContent = 'Stopping...';
+      chrome.runtime.sendMessage({ type: 'STOP_BULK_SEND' });
+    });
+
+    // 14. Lightbox & Escape
+    const closeLightboxModal = () => {
       if (!lightboxModal) return;
       lightboxModal.classList.add('hidden');
-      if (lightboxImg) {
-        lightboxImg.src = '';
-      }
-    }
-
-    if (btnCloseLightbox) btnCloseLightbox.addEventListener('click', closeLightboxModal);
+      if (lightboxImg) lightboxImg.removeAttribute('src');
+    };
+    btnCloseLightbox?.addEventListener('click', closeLightboxModal);
     lightboxModal?.querySelector('.lightbox-backdrop')?.addEventListener('click', closeLightboxModal);
 
-    // 10. Clear Actions
-    if (btnClearSent) {
-      btnClearSent.addEventListener('click', async () => {
-        tabImages = tabImages.filter(img => img.status !== 'sent');
-        await ImageStorage.saveImages(tabImages);
-        render();
-      });
-    }
-
-    if (btnClearAll) {
-      btnClearAll.addEventListener('click', async () => {
-        tabImages = [];
-        selectedIds.clear();
-        await ImageStorage.saveImages([]);
-        render();
-      });
-    }
-
-    // 11. Cancel Background Send Button
-    if (btnCancelSend) {
-      btnCancelSend.addEventListener('click', () => {
-        btnCancelSend.disabled = true;
-        btnCancelSend.textContent = 'Stopping...';
-        chrome.runtime.sendMessage({ type: 'STOP_BULK_SEND' });
-      });
-    }
-
-    // 12. Keyboard Shortcuts (Escape to close modals)
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        if (lightboxModal && !lightboxModal.classList.contains('hidden')) {
-          closeLightboxModal();
-        } else if (settingsDrawer && !settingsDrawer.classList.contains('hidden')) {
-          if (profileEditForm && !profileEditForm.classList.contains('hidden')) {
-            closeProfileEdit();
-          } else {
-            settingsDrawer.classList.add('hidden');
-          }
-        }
+      if (e.key !== 'Escape') return;
+      if (lightboxModal && !lightboxModal.classList.contains('hidden')) {
+        closeLightboxModal();
+      } else if (settingsDrawer && !settingsDrawer.classList.contains('hidden')) {
+        if (profileEditForm && !profileEditForm.classList.contains('hidden')) closeProfileEdit();
+        else settingsDrawer.classList.add('hidden');
       }
     });
 
-    // 13. Background Dispatch Progress Listener
+    // 15. Runtime Messages (Picker + Background Send)
     chrome.runtime?.onMessage?.addListener((message) => {
-      if (message.type === 'BULK_SEND_PROGRESS' && message.status) {
+      if (message.type === 'CONTAINER_PICKED' && message.selector) {
+        const pickedMode = message.mode === 'exclude' ? 'exclude' : 'include';
+        setPickingMode(null);
+        const host = message.hostname || activeHostname;
+        const containerObj = { selector: message.selector, label: message.label || message.selector };
+        const savePromise = pickedMode === 'exclude'
+          ? ImageStorage.addSiteExclude(host, containerObj)
+          : ImageStorage.setSiteInclude(host, containerObj);
+
+        savePromise.then(async (updatedRules) => {
+          activeHostname = host;
+          activeSiteRules = updatedRules || { include: null, excludes: [] };
+          mainTab = 'scan';
+          applyTabState();
+          renderScopeChips();
+          await scanCurrentTab();
+        });
+      } else if (message.type === 'CONTAINER_PICK_CANCELLED') {
+        setPickingMode(null);
+      } else if (message.type === 'BULK_SEND_PROGRESS' && message.status) {
         updateProgressUI(message.status);
       } else if (message.type === 'BULK_SEND_FINISHED') {
         hideProgressUI();
@@ -369,28 +488,32 @@ document.addEventListener('DOMContentLoaded', () => {
         } else if (message.aborted) {
           showAlert(`Sending stopped (${message.status?.successCount || 0} sent, ${message.status?.failCount || 0} failed).`, 'info');
         } else {
-          showAlert(`Complete: ${message.status?.successCount || 0} sent, ${message.status?.failCount || 0} failed.`, 'success');
+          showAlert(`Sent ${message.status?.successCount || 0} URL(s)${message.status?.failCount ? `, ${message.status.failCount} failed` : ''}.`, 'success');
         }
         ImageStorage.getImages().then(imgs => {
           tabImages = imgs;
+          renderFolderControls();
           render();
         });
       }
     });
 
-    // 14. Live Storage Sync
+    // 16. Live Storage & Tab Sync
     chrome.storage?.onChanged?.addListener((changes, areaName) => {
-      if (areaName === 'local' && changes.bis_images) {
+      if (areaName !== 'local') return;
+      if (changes.bis_images) {
         tabImages = changes.bis_images.newValue || [];
+        renderFolderControls();
+        render();
+      }
+      if (changes.bis_folders) {
+        folders = changes.bis_folders.newValue || [];
+        renderFolderControls();
         render();
       }
     });
 
-    // 15. Keep active tab badge synced while pinned in the side panel
-    chrome.tabs?.onActivated?.addListener(() => {
-      refreshActiveTabInfo();
-    });
-
+    chrome.tabs?.onActivated?.addListener(() => refreshActiveTabInfo());
     chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
       if (tab?.active && (changeInfo.url || changeInfo.status === 'complete')) {
         refreshActiveTabInfo();
@@ -398,83 +521,392 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // ─── Helpers ───────────────────────────────────────────────────────────────
+  function getFolderImageCount(folderId) {
+    return tabImages.filter(img => img.kind !== 'link' && (img.folderId || ImageStorage.DEFAULT_FOLDER_ID) === folderId).length;
+  }
+
+  function getActiveFolderName() {
+    const f = folders.find(item => item.id === activeFolderId);
+    return f ? f.name : 'Saved Images';
+  }
+
+  function getSelectedCategoryForSend() {
+    if (mainTab !== 'folders') return '';
+    if (!folderFilterId || folderFilterId === '__all__' || folderFilterId === ImageStorage.DEFAULT_FOLDER_ID) return '';
+    const f = folders.find(item => item.id === folderFilterId);
+    return f ? f.name : '';
+  }
+
+  function getArchieDropMeta() {
+    if (!ImageStorage.isArchieDropProfile(activeProfile)) {
+      return { category: '', creator: '', albumName: '' };
+    }
+    return {
+      category: getSelectedCategoryForSend(),
+      creator: (archieCreatorInput?.value || '').trim(),
+      albumName: (archieAlbumInput?.value || '').trim()
+    };
+  }
+
+  async function syncArchieMetaUI() {
+    const isArchie = ImageStorage.isArchieDropProfile(activeProfile);
+    if (archieMetaRow) {
+      archieMetaRow.classList.toggle('hidden', !isArchie);
+    }
+    if (!isArchie) return;
+
+    if (mainTab === 'folders' && folderFilterId && folderFilterId !== '__all__') {
+      const folder = folders.find(f => f.id === folderFilterId);
+      if (archieCreatorInput) archieCreatorInput.value = folder?.creator || '';
+      if (archieAlbumInput) archieAlbumInput.value = folder?.albumName || '';
+    } else {
+      const saved = await ImageStorage.getArchieMeta();
+      if (archieCreatorInput) archieCreatorInput.value = saved.creator || '';
+      if (archieAlbumInput) archieAlbumInput.value = saved.albumName || '';
+    }
+  }
+
   async function refreshActiveTabInfo() {
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       activeTab = tab || null;
-      if (tabDomainBadge) {
-        if (activeTab?.url) {
-          try {
-            tabDomainBadge.textContent = new URL(activeTab.url).hostname.replace(/^www\./, '');
-          } catch {
-            tabDomainBadge.textContent = 'Active Tab';
-          }
-        } else {
-          tabDomainBadge.textContent = 'Active Tab';
+      let nextHost = '';
+      if (activeTab?.url) {
+        try {
+          nextHost = new URL(activeTab.url).hostname.replace(/^www\./, '').toLowerCase();
+        } catch {
+          nextHost = '';
         }
       }
-    } catch {
-      // Ignore transient tab query errors during window/tab switches
+      activeHostname = nextHost;
+      if (tabDomainBadge) tabDomainBadge.textContent = nextHost || 'Active Tab';
+      activeSiteRules = nextHost ? await ImageStorage.getSiteRules(nextHost) : { include: null, excludes: [] };
+      renderScopeChips();
+    } catch {}
+  }
+
+  // ─── Include / Exclude Visual Picker ───────────────────────────────────────
+  function setPickingMode(mode) {
+    pickingMode = mode;
+    if (btnPickInclude) btnPickInclude.classList.toggle('active', mode === 'include' || Boolean(activeSiteRules.include));
+    if (pickIncludeLabel) pickIncludeLabel.textContent = mode === 'include' ? 'Cancel' : 'Area';
+
+    const exCount = activeSiteRules.excludes.length;
+    if (btnPickExclude) btnPickExclude.classList.toggle('active', mode === 'exclude' || exCount > 0);
+    if (pickExcludeLabel) {
+      if (mode === 'exclude') pickExcludeLabel.textContent = 'Cancel';
+      else pickExcludeLabel.textContent = exCount > 0 ? `Exclude (${exCount})` : 'Exclude';
     }
   }
 
-  // ─── Slider Handlers ───────────────────────────────────────────────────────
+  async function startContainerPicker(mode) {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    activeTab = tab || null;
+    if (!activeTab || !activeTab.id || !/^https?:\/\//i.test(activeTab.url)) {
+      showAlert('Open a webpage first to pick an area.', 'info');
+      return;
+    }
+
+    try {
+      setPickingMode(mode);
+      await chrome.scripting.executeScript({
+        target: { tabId: activeTab.id },
+        func: (m) => { window.__archiePickerMode = m; },
+        args: [mode]
+      });
+      await chrome.scripting.executeScript({
+        target: { tabId: activeTab.id },
+        files: ['scripts/container-picker.js']
+      });
+      showAlert(
+        mode === 'exclude'
+          ? 'Click any area on the page to exclude it from scans. ↑/↓ to adjust, Esc to cancel.'
+          : 'Click a gallery container on the page to scan only that area. ↑/↓ to adjust, Esc to cancel.',
+        'info'
+      );
+    } catch (err) {
+      setPickingMode(null);
+      showAlert(`Could not start picker: ${err.message || 'Restricted page'}`, 'error');
+    }
+  }
+
+  async function cancelContainerPicker() {
+    setPickingMode(null);
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tab?.id) {
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: () => {
+            if (typeof window.__archieContainerPickerCleanup === 'function') {
+              window.__archieContainerPickerCleanup(true);
+            }
+          }
+        });
+      }
+    } catch {}
+  }
+
+  function renderScopeChips() {
+    setPickingMode(pickingMode);
+    if (!scopeChipsBar) return;
+
+    const hasInclude = Boolean(activeSiteRules.include && activeSiteRules.include.selector);
+    const excludes = activeSiteRules.excludes || [];
+
+    if (!hasInclude && excludes.length === 0) {
+      scopeChipsBar.innerHTML = '';
+      scopeChipsBar.classList.add('hidden');
+      return;
+    }
+
+    scopeChipsBar.innerHTML = '';
+    scopeChipsBar.classList.remove('hidden');
+
+    if (hasInclude) {
+      const chip = document.createElement('span');
+      chip.className = 'scope-chip';
+      chip.innerHTML = `
+        <span>Only:</span>
+        <span class="scope-chip-code" title="${escapeHtml(activeSiteRules.include.selector)}">${escapeHtml(activeSiteRules.include.label)}</span>
+        <button type="button" class="scope-chip-remove" title="Clear included area" aria-label="Clear included area">&times;</button>
+      `;
+      chip.querySelector('.scope-chip-remove').addEventListener('click', async () => {
+        activeSiteRules = await ImageStorage.clearSiteInclude(activeHostname);
+        renderScopeChips();
+        if (scanDraftImages.length > 0) await scanCurrentTab();
+        else showAlert('Cleared included area.', 'info');
+      });
+      scopeChipsBar.appendChild(chip);
+    }
+
+    excludes.forEach(ex => {
+      const chip = document.createElement('span');
+      chip.className = 'scope-chip exclude';
+      chip.innerHTML = `
+        <span>Skip:</span>
+        <span class="scope-chip-code" title="${escapeHtml(ex.selector)}">${escapeHtml(ex.label)}</span>
+        <button type="button" class="scope-chip-remove" title="Remove exclusion" aria-label="Remove exclusion">&times;</button>
+      `;
+      chip.querySelector('.scope-chip-remove').addEventListener('click', async () => {
+        activeSiteRules = await ImageStorage.removeSiteExclude(activeHostname, ex.selector);
+        renderScopeChips();
+        if (scanDraftImages.length > 0) await scanCurrentTab();
+        else showAlert(`Removed exclusion ${ex.label}.`, 'info');
+      });
+      scopeChipsBar.appendChild(chip);
+    });
+  }
+
+  // ─── Folder Controls ───────────────────────────────────────────────────────
+  function renderFolderControls() {
+    const totalSavedImages = tabImages.filter(img => img.kind !== 'link').length;
+
+    if (targetFolderSelect) {
+      targetFolderSelect.innerHTML = '';
+      folders.forEach(f => {
+        const opt = document.createElement('option');
+        opt.value = f.id;
+        opt.textContent = `${f.name} (${getFolderImageCount(f.id)})`;
+        if (f.id === activeFolderId) opt.selected = true;
+        targetFolderSelect.appendChild(opt);
+      });
+    }
+
+    if (foldersViewSelect) {
+      foldersViewSelect.innerHTML = '';
+      const allOpt = document.createElement('option');
+      allOpt.value = '__all__';
+      allOpt.textContent = `All folders (${totalSavedImages})`;
+      if (folderFilterId === '__all__') allOpt.selected = true;
+      foldersViewSelect.appendChild(allOpt);
+
+      folders.forEach(f => {
+        const opt = document.createElement('option');
+        opt.value = f.id;
+        opt.textContent = `${f.name} (${getFolderImageCount(f.id)})`;
+        if (f.id === folderFilterId) opt.selected = true;
+        foldersViewSelect.appendChild(opt);
+      });
+    }
+
+    const canRename = mainTab === 'folders' && folderFilterId !== '__all__';
+    const canDelete = canRename && folderFilterId !== ImageStorage.DEFAULT_FOLDER_ID;
+    btnRenameFolder?.classList.toggle('hidden', !canRename);
+    btnDeleteFolder?.classList.toggle('hidden', !canDelete);
+    syncArchieMetaUI();
+  }
+
+  function openFolderInlineForm(mode) {
+    folderFormMode = mode;
+    if (!folderInlineForm || !folderNameInput) return;
+    if (mode === 'rename') {
+      const current = folders.find(f => f.id === folderFilterId);
+      folderNameInput.value = current ? current.name : '';
+      folderNameInput.placeholder = 'Rename folder...';
+    } else {
+      folderNameInput.value = '';
+      folderNameInput.placeholder = activeHostname ? `e.g. ${activeHostname}` : 'Folder name...';
+    }
+    folderInlineForm.classList.remove('hidden');
+    folderNameInput.focus();
+    folderNameInput.select();
+  }
+
+  function closeFolderInlineForm() {
+    folderFormMode = null;
+    folderInlineForm?.classList.add('hidden');
+    if (folderNameInput) folderNameInput.value = '';
+  }
+
+  async function handleConfirmFolderForm() {
+    const name = (folderNameInput?.value || '').trim();
+    if (!name) {
+      showAlert('Enter a folder name.', 'error');
+      return;
+    }
+
+    try {
+      if (folderFormMode === 'rename' && folderFilterId && folderFilterId !== '__all__') {
+        await ImageStorage.renameFolder(folderFilterId, name);
+        folders = await ImageStorage.getFolders();
+        showAlert(`Renamed folder to "${name}".`, 'success');
+      } else {
+        const res = await ImageStorage.createFolder(name);
+        folders = await ImageStorage.getFolders();
+        activeFolderId = res.folder.id;
+        folderFilterId = res.folder.id;
+        showAlert(res.existed ? `Switched to "${res.folder.name}".` : `Created folder "${res.folder.name}".`, 'success');
+      }
+      closeFolderInlineForm();
+      renderFolderControls();
+      render();
+    } catch (err) {
+      showAlert(err.message || 'Folder action failed.', 'error');
+    }
+  }
+
+  async function saveScanImagesToFolder(items) {
+    if (!items || items.length === 0) return;
+    const targetId = activeFolderId || ImageStorage.DEFAULT_FOLDER_ID;
+    const folderName = getActiveFolderName();
+    const res = await ImageStorage.addBulkImages(items, { folderId: targetId });
+    tabImages = await ImageStorage.getImages();
+    selectedIds.clear();
+    renderFolderControls();
+    render();
+
+    if (res.added > 0 && res.duplicates > 0) {
+      showAlert(`Saved ${res.added} to "${folderName}" (${res.duplicates} already saved).`, 'success');
+    } else if (res.added > 0) {
+      showAlert(`Saved ${res.added} image(s) to "${folderName}".`, 'success');
+    } else {
+      showAlert(`All ${res.duplicates} image(s) are already in "${folderName}".`, 'info');
+    }
+  }
+
+  // ─── Filters & Tab State ───────────────────────────────────────────────────
   function onSliderInput() {
     minWidth = parseInt(widthSlider?.value || 0, 10) || 0;
     minHeight = parseInt(heightSlider?.value || 0, 10) || 0;
     updateSliderLabels();
+    updateFilterDrawerUI();
+    ImageStorage.saveSliderPrefs({ minWidth, minHeight }).catch(() => {});
     render();
   }
 
   function updateSliderLabels() {
-    if (widthValueBadge) widthValueBadge.textContent = minWidth > 0 ? `≥ ${minWidth} px` : 'All';
-    if (heightValueBadge) heightValueBadge.textContent = minHeight > 0 ? `≥ ${minHeight} px` : 'All';
+    if (widthValueBadge) widthValueBadge.textContent = minWidth > 0 ? `≥ ${minWidth}px` : 'All';
+    if (heightValueBadge) heightValueBadge.textContent = minHeight > 0 ? `≥ ${minHeight}px` : 'All';
   }
 
-  function applyCaptureMode() {
-    document.body.dataset.captureMode = captureMode;
-    if (captureMode === 'link') {
-      document.body.classList.remove('size-filters-open');
-      btnToggleSizeFilters?.setAttribute('aria-expanded', 'false');
-    }
-    captureModeButtons.forEach(button => {
-      button.classList.toggle('active', button.dataset.captureMode === captureMode);
-      button.setAttribute('aria-pressed', String(button.dataset.captureMode === captureMode));
+  function updateFilterDrawerUI() {
+    const showDrawer = filtersOpen && mainTab !== 'links';
+    filterDrawer?.classList.toggle('hidden', !showDrawer);
+    statusFilterRow?.classList.toggle('hidden', mainTab !== 'folders');
+
+    const hasActiveFilter = Boolean(searchQuery) || minWidth > 0 || minHeight > 0 || (mainTab === 'folders' && currentFilter !== 'all');
+    [btnToggleFiltersScan, btnToggleFiltersFolders].forEach(btn => {
+      if (!btn) return;
+      btn.setAttribute('aria-expanded', String(showDrawer));
+      btn.classList.toggle('active', showDrawer || hasActiveFilter);
+      const labelSpan = btn.querySelector('span');
+      if (labelSpan) labelSpan.textContent = hasActiveFilter ? 'Filter •' : 'Filter';
+    });
+  }
+
+  function applyTabState() {
+    document.body.dataset.tab = mainTab;
+
+    mainNavTabs.forEach(btn => {
+      const isAct = btn.dataset.mainTab === mainTab;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-selected', String(isAct));
     });
 
-    if (scanBtnLabel) scanBtnLabel.textContent = captureMode === 'link' ? 'Add page link' : 'Scan images';
-    if (searchInput) searchInput.placeholder = captureMode === 'link'
-      ? 'Search page links...'
-      : 'Search image URLs...';
-    if (btnScanTab) btnScanTab.title = captureMode === 'link'
-      ? 'Add the active page URL to the queue'
-      : 'Collect image URLs from the active page';
+    if (scanBtnLabel) scanBtnLabel.textContent = mainTab === 'links' ? 'Add link' : 'Scan';
+    if (btnScanTab) {
+      btnScanTab.title = mainTab === 'links'
+        ? 'Queue the active page URL'
+        : 'Scan image URLs from this page';
+    }
 
-    if (emptyStateTitle) emptyStateTitle.textContent = captureMode === 'link'
-      ? 'No page links queued'
-      : 'No image URLs queued';
-    if (emptyStateCopy) emptyStateCopy.innerHTML = captureMode === 'link'
-      ? 'Click <strong>Add page link</strong> to queue the active page URL.'
-      : 'Click <strong>Scan images</strong> to collect image URLs from this page.';
+    if (emptyStateTitle && emptyStateCopy) {
+      if (mainTab === 'links') {
+        emptyStateTitle.textContent = 'No page links yet';
+        emptyStateCopy.innerHTML = 'Click <strong>Add link</strong> to queue the current page URL.';
+      } else if (mainTab === 'folders') {
+        emptyStateTitle.textContent = 'Folder is empty';
+        emptyStateCopy.innerHTML = 'Scan pages in <strong>Scan</strong> and save selected images here.';
+      } else {
+        emptyStateTitle.textContent = 'Ready to scan';
+        emptyStateCopy.innerHTML = 'Click <strong>Area</strong> to target a gallery, <strong>Exclude</strong> to skip ads, or <strong>Scan</strong>.';
+      }
+    }
+
+    updateFilterDrawerUI();
+    renderScopeChips();
+    syncArchieMetaUI();
   }
 
   // ─── Async App Init ────────────────────────────────────────────────────────
   async function startApp() {
     try {
-      // 1. Get active tab info for header badge
+      const [savedTab, sliderPrefs, loadedFolders, loadedActiveFolderId, loadedDraft] = await Promise.all([
+        chrome.storage.local.get(['unified_main_tab', 'unified_capture_mode']),
+        ImageStorage.getSliderPrefs(),
+        ImageStorage.getFolders(),
+        ImageStorage.getActiveFolderId(),
+        ImageStorage.getScanDraft()
+      ]);
+
+      if (savedTab.unified_main_tab === 'folders' || savedTab.unified_main_tab === 'links' || savedTab.unified_main_tab === 'scan') {
+        mainTab = savedTab.unified_main_tab;
+      } else if (savedTab.unified_capture_mode === 'link') {
+        mainTab = 'links';
+      } else {
+        mainTab = 'scan';
+      }
+
+      minWidth = parseInt(sliderPrefs?.minWidth || 0, 10) || 0;
+      minHeight = parseInt(sliderPrefs?.minHeight || 0, 10) || 0;
+      if (widthSlider) widthSlider.value = String(minWidth);
+      if (heightSlider) heightSlider.value = String(minHeight);
+      updateSliderLabels();
+
+      folders = loadedFolders;
+      activeFolderId = loadedActiveFolderId;
+      folderFilterId = loadedActiveFolderId;
+      scanDraftImages = loadedDraft;
+
       await refreshActiveTabInfo();
-
-      const savedMode = await chrome.storage.local.get('unified_capture_mode');
-      captureMode = savedMode.unified_capture_mode === 'link' ? 'link' : 'image';
-      applyCaptureMode();
-
-      // 2. Load Profiles
       await loadProfiles();
-
-      // 3. Load Persistent Image List (Does NOT auto-scan, preserves current list)
       tabImages = await ImageStorage.getImages();
 
-      // 4. Check if a background dispatch is currently active
+      applyTabState();
+      renderFolderControls();
+
       chrome.runtime.sendMessage({ type: 'GET_SEND_STATUS' }, (resp) => {
         if (resp && resp.status && resp.status.active) {
           updateProgressUI(resp.status);
@@ -490,16 +922,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // ─── Manual Tab Scanning Logic ─────────────────────────────────────────────
   async function scanCurrentTab() {
-    // Refresh current active tab
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     activeTab = tab || null;
 
     if (!activeTab || !activeTab.id || !/^https?:\/\//i.test(activeTab.url)) {
-      showAlert('Open a standard webpage to capture a URL.', 'info');
+      showAlert('Open a standard webpage to capture URLs.', 'info');
       return;
     }
 
-    if (captureMode === 'link') {
+    if (mainTab === 'links') {
       const result = await ImageStorage.addImage({
         kind: 'link',
         url: activeTab.url,
@@ -509,224 +940,98 @@ document.addEventListener('DOMContentLoaded', () => {
         format: 'LINK'
       });
       tabImages = await ImageStorage.getImages();
-      showAlert(result.isDuplicate ? 'This page link is already queued.' : 'Page link added to the queue.', result.isDuplicate ? 'info' : 'success');
+      showAlert(result.isDuplicate ? 'This page link is already queued.' : 'Page link added.', result.isDuplicate ? 'info' : 'success');
       render();
       return;
     }
 
-      if (scanBtnLabel) scanBtnLabel.textContent = 'Scanning...';
+    if (scanBtnLabel) scanBtnLabel.textContent = 'Scanning...';
     if (btnScanTab) btnScanTab.disabled = true;
 
     try {
-      if (tabDomainBadge) {
-        try {
-          tabDomainBadge.textContent = new URL(activeTab.url).hostname.replace(/^www\./, '');
-        } catch {
-          tabDomainBadge.textContent = 'Active Tab';
-        }
-      }
+      let host = '';
+      try {
+        host = new URL(activeTab.url).hostname.replace(/^www\./, '').toLowerCase();
+      } catch {}
+      activeHostname = host;
+      if (tabDomainBadge) tabDomainBadge.textContent = host || 'Active Tab';
+
+      activeSiteRules = host ? await ImageStorage.getSiteRules(host) : { include: null, excludes: [] };
+      const includeSelector = activeSiteRules.include?.selector || '';
+      const excludeSelectors = (activeSiteRules.excludes || []).map(item => item.selector);
+
+      await chrome.scripting.executeScript({
+        target: { tabId: activeTab.id },
+        files: ['scripts/image-extractor.js']
+      });
 
       const results = await chrome.scripting.executeScript({
         target: { tabId: activeTab.id },
-        func: () => {
-          const baseUrl = document.baseURI || window.location.href;
-          const pageTitle = document.title || window.location.hostname;
-          const pageUrl = window.location.href;
-          const map = new Map();
-
-          const IMAGE_EXT_REGEX = /\.(jpe?g|png|webp|gif|svg|avif|bmp)(\?.*)?$/i;
-
-          function parseSrcset(srcsetStr) {
-            if (!srcsetStr) return [];
-            const candidates = [];
-            const entries = srcsetStr.split(/,\s+/);
-            for (const entry of entries) {
-              const parts = entry.trim().split(/\s+/);
-              if (!parts[0]) continue;
-              try {
-                const absUrl = new URL(parts[0], baseUrl).href;
-                let descriptorVal = 1;
-                if (parts[1]) {
-                  if (parts[1].endsWith('w')) descriptorVal = parseInt(parts[1], 10) || 1;
-                  else if (parts[1].endsWith('x')) descriptorVal = (parseFloat(parts[1]) || 1) * 1000;
-                }
-                candidates.push({ url: absUrl, score: descriptorVal });
-              } catch {}
-            }
-            candidates.sort((a, b) => b.score - a.score);
-            return candidates.map(c => c.url);
-          }
-
-          function add(url, meta = {}) {
-            if (!url || typeof url !== 'string') return;
-            let clean = url.trim();
-            if (clean.startsWith('//')) clean = window.location.protocol + clean;
-            try {
-              let absUrl = clean;
-              if (!clean.startsWith('data:')) {
-                absUrl = new URL(clean, baseUrl).href;
-              }
-
-              if (!absUrl.startsWith('http://') && !absUrl.startsWith('https://') && !absUrl.startsWith('data:image/')) {
-                return;
-              }
-
-              const w = meta.width || 0;
-              const h = meta.height || 0;
-              if (w === 1 && h === 1) return; // Skip 1x1 tracking pixels
-
-              if (map.has(absUrl)) {
-                const ex = map.get(absUrl);
-                if (w > ex.width || h > ex.height) {
-                  ex.width = Math.max(ex.width, w);
-                  ex.height = Math.max(ex.height, h);
-                }
-                if (!ex.alt && meta.alt) ex.alt = meta.alt;
-                return;
-              }
-
-              let format = 'IMG';
-              try {
-                if (absUrl.startsWith('data:')) {
-                  const match = absUrl.match(/^data:image\/([a-zA-Z0-9+]+);/);
-                  format = match ? match[1].toUpperCase() : 'DATA';
-                } else {
-                  const pathname = new URL(absUrl).pathname;
-                  const ext = pathname.split('.').pop();
-                  if (ext && ext.length <= 5 && /^[a-zA-Z0-9]+$/.test(ext)) {
-                    format = ext.toUpperCase();
-                  }
-                }
-              } catch {}
-
-              map.set(absUrl, {
-                id: 'img_' + Math.random().toString(36).substring(2, 9) + '_' + Date.now(),
-                url: absUrl,
-                alt: (meta.alt || meta.title || pageTitle || '').trim(),
-                width: w,
-                height: h,
-                format: format,
-                pageTitle: pageTitle,
-                pageUrl: pageUrl,
-                status: 'pending'
-              });
-            } catch {}
-          }
-
-          // 1. Scan <img> elements
-          try {
-            document.querySelectorAll('img').forEach(img => {
-              const w = img.naturalWidth || img.clientWidth || 0;
-              const h = img.naturalHeight || img.clientHeight || 0;
-              const alt = img.alt || img.title || '';
-
-              const parentA = img.closest('a');
-              if (parentA && parentA.href && IMAGE_EXT_REGEX.test(parentA.href)) {
-                add(parentA.href, { width: Math.max(w, 1000), height: Math.max(h, 1000), alt });
-              }
-
-              const srcset = img.getAttribute('srcset');
-              if (srcset) {
-                const best = parseSrcset(srcset);
-                if (best.length > 0) add(best[0], { width: w, height: h, alt });
-              }
-
-              const dataSrc = img.dataset.src || img.dataset.original || img.dataset.lazySrc ||
-                              img.dataset.zoomSrc || img.dataset.highRes || img.dataset.hiresSrc;
-              if (dataSrc) add(dataSrc, { width: w, height: h, alt });
-
-              if (img.currentSrc) add(img.currentSrc, { width: w, height: h, alt });
-              else if (img.src) add(img.src, { width: w, height: h, alt });
-            });
-          } catch {}
-
-          // 2. Picture source elements
-          try {
-            document.querySelectorAll('picture source[srcset]').forEach(s => {
-              const best = parseSrcset(s.getAttribute('srcset'));
-              if (best.length > 0) add(best[0]);
-            });
-          } catch {}
-
-          // 3. Standalone image links
-          try {
-            document.querySelectorAll('a[href]').forEach(a => {
-              const href = a.getAttribute('href');
-              if (href && IMAGE_EXT_REGEX.test(href)) {
-                add(href, { alt: a.textContent || a.title || 'Linked Image' });
-              }
-            });
-          } catch {}
-
-          // 4. Meta cards
-          try {
-            document.querySelectorAll('meta[property="og:image"], meta[name="twitter:image"]').forEach(m => {
-              const c = m.getAttribute('content');
-              if (c) add(c, { width: 1200, height: 630, alt: pageTitle });
-            });
-          } catch {}
-
-          // 5. CSS Backgrounds
-          try {
-            const bgElements = document.querySelectorAll('header, section, article, div[class*="hero"], div[class*="banner"], div[class*="thumb"], div[class*="cover"], figure');
-            const limit = Math.min(bgElements.length, 100);
-            for (let i = 0; i < limit; i++) {
-              const el = bgElements[i];
-              const bg = window.getComputedStyle(el).backgroundImage;
-              if (bg && bg !== 'none' && bg.includes('url(')) {
-                const match = bg.match(/url\(['"]?(.*?)['"]?\)/i);
-                if (match && match[1]) {
-                  const rect = el.getBoundingClientRect();
-                  add(match[1], { width: Math.round(rect.width) || 0, height: Math.round(rect.height) || 0, alt: 'Background Image' });
-                }
-              }
-            }
-          } catch {}
-
-          return Array.from(map.values()).map(item => ({ ...item, kind: 'image' }));
-        }
+        func: (sel, exList) => (typeof globalThis.extractPageImages === 'function'
+          ? globalThis.extractPageImages(sel, exList)
+          : { images: [], matchedContainer: false, excludedCount: 0 }),
+        args: [includeSelector || null, excludeSelectors]
       });
 
-      if (results && results[0] && Array.isArray(results[0].result)) {
-        const savedLinks = tabImages.filter(item => item.kind === 'link');
-        tabImages = [...results[0].result, ...savedLinks];
-        selectedIds.clear();
-        await ImageStorage.saveImages(tabImages);
-        showAlert(`Found ${results[0].result.length} image URLs on this page.`, 'success');
+      const payload = results && results[0] ? results[0].result : null;
+      const scanned = Array.isArray(payload) ? payload : (Array.isArray(payload?.images) ? payload.images : []);
+      const matchedContainer = Boolean(payload?.matchedContainer);
+
+      scanDraftImages = scanned;
+      mainTab = 'scan';
+      selectedIds.clear();
+      await ImageStorage.saveScanDraft(scanDraftImages);
+      applyTabState();
+      renderFolderControls();
+
+      const exSuffix = excludeSelectors.length > 0 ? ` (${excludeSelectors.length} excluded)` : '';
+      if (scanned.length === 0) {
+        showAlert(includeSelector ? 'No images found in the selected area.' : 'No images found on this page.', 'info');
+      } else if (includeSelector && matchedContainer) {
+        showAlert(`Found ${scanned.length} image(s) in ${activeSiteRules.include.label}${exSuffix}.`, 'success');
+      } else if (includeSelector && !matchedContainer) {
+        showAlert(`Saved area not found here — scanned full page (${scanned.length})${exSuffix}.`, 'info');
       } else {
-        tabImages = tabImages.filter(item => item.kind === 'link');
-        await ImageStorage.saveImages(tabImages);
-        showAlert('No images found on this page.', 'info');
+        showAlert(`Found ${scanned.length} image(s)${exSuffix}.`, 'success');
       }
     } catch (err) {
       console.warn('Scan error:', err);
       showAlert(`Could not scan page: ${err.message || 'Permission denied'}`, 'error');
     } finally {
-      if (scanBtnLabel) scanBtnLabel.textContent = captureMode === 'link' ? 'Add page link' : 'Scan images';
+      if (scanBtnLabel) scanBtnLabel.textContent = mainTab === 'links' ? 'Add link' : 'Scan';
       if (btnScanTab) btnScanTab.disabled = false;
       render();
     }
   }
 
   // ─── Filter Computation ────────────────────────────────────────────────────
-  function getFilteredImages() {
+  function getBaseItemsForCurrentView() {
+    if (mainTab === 'links') {
+      return tabImages.filter(img => img.kind === 'link');
+    }
+    if (mainTab === 'scan') {
+      return scanDraftImages;
+    }
     return tabImages.filter(img => {
-      const itemKind = img.kind === 'link' ? 'link' : 'image';
-      if (itemKind !== captureMode) return false;
+      if (img.kind === 'link') return false;
+      if (folderFilterId === '__all__') return true;
+      return (img.folderId || ImageStorage.DEFAULT_FOLDER_ID) === folderFilterId;
+    });
+  }
 
-      // 1. Status Filter
-      if (currentFilter === 'pending' && img.status === 'sent') return false;
-      if (currentFilter === 'sent' && img.status !== 'sent') return false;
-
-      // 2. Dimension Sliders Filter
-      if (minWidth > 0) {
-        if (img.width > 0 && img.width < minWidth) return false;
+  function getFilteredImages() {
+    const base = getBaseItemsForCurrentView();
+    return base.filter(img => {
+      if (mainTab !== 'scan') {
+        if (currentFilter === 'pending' && img.status === 'sent') return false;
+        if (currentFilter === 'sent' && img.status !== 'sent') return false;
       }
-      if (minHeight > 0) {
-        if (img.height > 0 && img.height < minHeight) return false;
+
+      if (mainTab !== 'links') {
+        if (minWidth > 0 && img.width > 0 && img.width < minWidth) return false;
+        if (minHeight > 0 && img.height > 0 && img.height < minHeight) return false;
       }
 
-      // 3. Search Query
       if (searchQuery) {
         const q = searchQuery.toLowerCase();
         const mAlt = (img.alt || '').toLowerCase().includes(q);
@@ -742,61 +1047,83 @@ document.addEventListener('DOMContentLoaded', () => {
   // ─── Render UI ─────────────────────────────────────────────────────────────
   function render() {
     try {
+      const baseItems = getBaseItemsForCurrentView();
       const filtered = getFilteredImages();
-      const modeItems = tabImages.filter(img => (img.kind === 'link' ? 'link' : 'image') === captureMode);
-      const totalCount = modeItems.length;
-      const pendingCount = modeItems.filter(img => img.status === 'pending' || img.status === 'failed').length;
+      const totalCount = baseItems.length;
+      const savedImagesTotal = tabImages.filter(img => img.kind !== 'link').length;
+      const savedLinksTotal = tabImages.filter(img => img.kind === 'link').length;
 
-      // Counters
-      const noun = captureMode === 'link' ? 'page links' : 'image URLs';
-      if (unsentBadgeText) unsentBadgeText.textContent = `${totalCount} ${noun} (${pendingCount} unsent)`;
-      if (showingCountText) showingCountText.textContent = `${filtered.length} / ${totalCount} URLs`;
+      if (scanViewCount) scanViewCount.textContent = String(scanDraftImages.length);
+      if (foldersViewCount) foldersViewCount.textContent = String(savedImagesTotal);
+      if (linksViewCount) linksViewCount.textContent = String(savedLinksTotal);
 
-      // Select All checkbox
+      if (showingCountText) {
+        showingCountText.textContent = filtered.length === totalCount
+          ? `${totalCount} URL${totalCount === 1 ? '' : 's'}`
+          : `${filtered.length} of ${totalCount}`;
+      }
+
       const visibleSelectedCount = filtered.filter(img => selectedIds.has(img.id)).length;
       if (selectAllCheckbox) {
         selectAllCheckbox.checked = filtered.length > 0 && visibleSelectedCount === filtered.length;
         selectAllCheckbox.indeterminate = visibleSelectedCount > 0 && visibleSelectedCount < filtered.length;
       }
 
-      // Send Button Text
       const selectedCount = selectedIds.size;
+      btnDeselectAll?.classList.toggle('hidden', selectedCount === 0);
+
+      const inScan = mainTab === 'scan';
+      btnSaveSelectedToFolder?.classList.toggle('hidden', !inScan);
+
       if (selectedCount > 0) {
-        if (sendAllBtnText) sendAllBtnText.textContent = `Send selected (${selectedCount})`;
-        if (selectionBar) selectionBar.classList.remove('hidden');
+        selectionBar?.classList.remove('hidden');
         if (selectedCountText) selectedCountText.textContent = `${selectedCount} selected`;
+        if (inScan) {
+          if (saveToFolderBtnText) saveToFolderBtnText.textContent = `Save selected (${selectedCount})`;
+          if (btnSendSelected) btnSendSelected.textContent = 'Send now';
+        } else {
+          if (sendAllBtnText) sendAllBtnText.textContent = `Send selected (${selectedCount})`;
+          if (btnSendSelected) btnSendSelected.textContent = 'Send selected';
+        }
       } else {
-        if (sendAllBtnText) sendAllBtnText.textContent = `Send URLs (${filtered.length})`;
-        if (selectionBar) selectionBar.classList.add('hidden');
+        selectionBar?.classList.add('hidden');
+        if (inScan) {
+          if (saveToFolderBtnText) saveToFolderBtnText.textContent = `Save to folder (${filtered.length})`;
+        } else {
+          if (sendAllBtnText) sendAllBtnText.textContent = `Send URLs (${filtered.length})`;
+        }
       }
 
-      // Grid rendering
       if (!imageGrid) return;
       imageGrid.innerHTML = '';
 
       if (totalCount === 0) {
-        if (emptyState) emptyState.classList.remove('hidden');
-        if (noMatchState) noMatchState.classList.add('hidden');
+        emptyState?.classList.remove('hidden');
+        noMatchState?.classList.add('hidden');
         imageGrid.classList.add('hidden');
         return;
       }
 
       if (filtered.length === 0) {
-        if (emptyState) emptyState.classList.add('hidden');
-        if (noMatchState) noMatchState.classList.remove('hidden');
+        emptyState?.classList.add('hidden');
+        noMatchState?.classList.remove('hidden');
         imageGrid.classList.add('hidden');
         return;
       }
 
-      if (emptyState) emptyState.classList.add('hidden');
-      if (noMatchState) noMatchState.classList.add('hidden');
+      emptyState?.classList.add('hidden');
+      noMatchState?.classList.add('hidden');
       imageGrid.classList.remove('hidden');
-      imageGrid.classList.toggle('link-list', captureMode === 'link');
-      if (captureMode === 'image' && viewMode === 'large') {
-        imageGrid.classList.add('view-large');
-      } else {
-        imageGrid.classList.remove('view-large');
-      }
+      imageGrid.classList.toggle('link-list', mainTab === 'links');
+      imageGrid.classList.toggle('view-large', mainTab !== 'links' && viewMode === 'large');
+
+      const savedUrlSet = inScan
+        ? new Set(
+            tabImages
+              .filter(item => item.kind !== 'link' && (item.folderId || ImageStorage.DEFAULT_FOLDER_ID) === activeFolderId)
+              .map(item => (item.url || '').toLowerCase())
+          )
+        : null;
 
       const fragment = document.createDocumentFragment();
 
@@ -808,55 +1135,51 @@ document.addEventListener('DOMContentLoaded', () => {
           : `image-card kind-image ${selectedIds.has(img.id) ? 'selected' : ''}`;
         card.dataset.id = img.id;
 
-        const isHd = (img.width >= 1080 || img.height >= 1080);
-        const dimsLabel = isLink ? 'PAGE LINK' : ((img.width && img.height) ? `${img.width} × ${img.height}` : (img.format || 'IMAGE'));
-        let linkHost = 'Page link';
+        const dimsLabel = isLink ? 'LINK' : ((img.width && img.height) ? `${img.width}×${img.height}` : (img.format || 'IMG'));
+        const isAlreadySaved = Boolean(inScan && savedUrlSet && savedUrlSet.has((img.url || '').toLowerCase()));
+
         if (isLink) {
+          let linkHost = 'Page link';
           try { linkHost = new URL(img.url).hostname.replace(/^www\./, ''); } catch {}
-        }
-        if (isLink) {
           card.innerHTML = `
-            <div class="link-list-select">
-              <input type="checkbox" class="image-card-checkbox" ${selectedIds.has(img.id) ? 'checked' : ''} data-id="${img.id}">
-            </div>
+            <input type="checkbox" class="image-card-checkbox" ${selectedIds.has(img.id) ? 'checked' : ''} data-id="${img.id}">
             <div class="link-list-copy">
               <strong title="${escapeHtml(img.alt || img.url)}">${escapeHtml(img.alt || linkHost)}</strong>
               <span title="${escapeHtml(img.url)}">${escapeHtml(img.url)}</span>
             </div>
             <span class="status-pill ${img.status || 'pending'}">${img.status || 'pending'}</span>
-            <button class="card-action-btn btn-send-single" title="Send this page URL" data-id="${img.id}">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M21.6 3.4a1.8 1.8 0 0 0-1.9-.3L2.8 10.4c-.9.4-1 1.6-.2 2.1l4.8 2.5 1.9 5.8c.2.6.9 1 1.5.8.5-.1.8-.4 1-.8l2.6-3.2 4.9 3.6c.7.5 1.7.2 2-.6l3.5-15.6c.2-.8-.2-1.4-.7-1.6z"/></svg>
-              <span>Send</span>
-            </button>
+            <button type="button" class="card-action-btn btn-send-single" title="Send this page URL" data-id="${img.id}">Send</button>
           `;
         } else {
+          const pillClass = isAlreadySaved ? 'saved' : (img.status || 'pending');
+          const pillText = isAlreadySaved ? 'saved' : (img.status || 'pending');
+          const saveBtnHtml = inScan
+            ? `<button type="button" class="card-action-btn btn-save-single" title="Save to folder" data-id="${img.id}">${isAlreadySaved ? 'Saved' : '+ Save'}</button>`
+            : '';
+
           card.innerHTML = `
-          <div class="image-card-checkbox-wrap">
-            <input type="checkbox" class="image-card-checkbox" ${selectedIds.has(img.id) ? 'checked' : ''} data-id="${img.id}">
-          </div>
-          <span class="image-badge-dims ${isHd ? 'hd' : ''}">${dimsLabel}</span>
-          <div class="image-card-thumb-wrap"><img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.alt || 'Image')}" class="image-card-thumb" loading="lazy"></div>
-          <div class="image-card-actions">
-            <button class="card-action-btn btn-preview" title="Zoom Preview" data-id="${img.id}">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-              <span>Zoom</span>
-            </button>
-            <button class="card-action-btn btn-send-single" title="Send this image" data-id="${img.id}">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M21.6 3.4a1.8 1.8 0 0 0-1.9-.3L2.8 10.4c-.9.4-1 1.6-.2 2.1l4.8 2.5 1.9 5.8c.2.6.9 1 1.5.8.5-.1.8-.4 1-.8l2.6-3.2 4.9 3.6c.7.5 1.7.2 2-.6l3.5-15.6c.2-.8-.2-1.4-.7-1.6z"/></svg>
-              <span>Send</span>
-            </button>
-          </div>
-          <div class="image-card-footer">
-            <div class="image-card-title" title="${escapeHtml(img.alt || img.url)}">${escapeHtml(img.alt || img.url)}</div>
-            <div class="image-card-meta">
-              <span>${isLink ? 'LINK' : escapeHtml(img.format || 'IMG')}</span>
-              <span class="status-pill ${img.status || 'pending'}">${img.status || 'pending'}</span>
+            <div class="image-card-checkbox-wrap">
+              <input type="checkbox" class="image-card-checkbox" ${selectedIds.has(img.id) ? 'checked' : ''} data-id="${img.id}">
             </div>
-          </div>
+            <span class="image-badge-dims">${dimsLabel}</span>
+            <div class="image-card-thumb-wrap">
+              <img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.alt || 'Image')}" class="image-card-thumb" loading="lazy">
+            </div>
+            <div class="image-card-actions">
+              <button type="button" class="card-action-btn btn-preview" title="Zoom" data-id="${img.id}">Zoom</button>
+              ${saveBtnHtml}
+              <button type="button" class="card-action-btn btn-send-single" title="Send" data-id="${img.id}">Send</button>
+            </div>
+            <div class="image-card-footer">
+              <div class="image-card-title" title="${escapeHtml(img.alt || img.url)}">${escapeHtml(img.alt || img.url)}</div>
+              <div class="image-card-meta">
+                <span>${escapeHtml(img.format || 'IMG')}</span>
+                <span class="status-pill ${pillClass}">${pillText}</span>
+              </div>
+            </div>
           `;
         }
 
-        // When thumbnail loads, update dimensions if natural dimensions available
         const imgEl = card.querySelector('img.image-card-thumb');
         if (imgEl) {
           imgEl.addEventListener('load', () => {
@@ -864,40 +1187,36 @@ document.addEventListener('DOMContentLoaded', () => {
               img.width = imgEl.naturalWidth;
               img.height = imgEl.naturalHeight;
               const badge = card.querySelector('.image-badge-dims');
-              if (badge) {
-                badge.textContent = `${img.width} × ${img.height}`;
-                if (img.width >= 1080 || img.height >= 1080) badge.classList.add('hd');
-              }
+              if (badge) badge.textContent = `${img.width}×${img.height}`;
             }
           });
         }
 
-        // Card click
         card.addEventListener('click', (e) => {
           if (e.target.closest('.card-action-btn') || e.target.closest('.image-card-checkbox')) return;
           toggleSelection(img.id);
         });
 
-        // Checkbox
         const cb = card.querySelector('.image-card-checkbox');
         cb.addEventListener('change', (e) => {
           e.stopPropagation();
           toggleSelection(img.id, cb.checked);
         });
 
-        // Zoom preview
-        const previewButton = card.querySelector('.btn-preview');
-        if (previewButton && !isLink) {
-          previewButton.addEventListener('click', (e) => {
-            e.stopPropagation();
-            openLightbox(img);
-          });
-        }
-
-        // Single send (via background worker)
-        card.querySelector('.btn-send-single').addEventListener('click', async (e) => {
+        card.querySelector('.btn-preview')?.addEventListener('click', (e) => {
           e.stopPropagation();
-          await startBackgroundDispatch([img.id], `Sending ${img.alt || 'image'}`);
+          openLightbox(img);
+        });
+
+        card.querySelector('.btn-save-single')?.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          await saveScanImagesToFolder([img]);
+        });
+
+        card.querySelector('.btn-send-single')?.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const fallback = [{ id: img.id, url: img.url, alt: img.alt || '' }];
+          await startBackgroundDispatch([img.id], `Sending ${img.alt || 'URL'}`, fallback, getArchieDropMeta());
         });
 
         fragment.appendChild(card);
@@ -920,40 +1239,25 @@ document.addEventListener('DOMContentLoaded', () => {
     render();
   }
 
-  // ─── Telegram Background Dispatch ──────────────────────────────────────────
+  // ─── Background Dispatch ───────────────────────────────────────────────────
   async function handleSendTrigger() {
     const filtered = getFilteredImages();
-    let targetImages = [];
-
-    if (selectedIds.size > 0) {
-      targetImages = tabImages.filter(img => selectedIds.has(img.id));
-    } else {
-      targetImages = filtered;
-    }
+    const baseItems = getBaseItemsForCurrentView();
+    const targetImages = selectedIds.size > 0
+      ? baseItems.filter(img => selectedIds.has(img.id))
+      : filtered;
 
     if (targetImages.length === 0) {
-        showAlert('No URLs selected or visible to send.', 'info');
-      return;
-    }
-
-    if (ImageStorage.isArchieDropProfile(activeProfile)) {
-      const status = await ArchieDropService.getStatus();
-      if (!status.installed || !status.authenticated) {
-        showAlert(status.error || ArchieDropService.NOT_RUNNING_MSG, 'error');
-        return;
-      }
-    } else if (!activeProfile || !activeProfile.botToken || !activeProfile.chatId) {
-      showAlert('Configure your Telegram Bot Token & Chat ID in settings first, or select Archie Drop (Local Box).', 'error');
-      settingsDrawer?.classList.remove('hidden');
+      showAlert('No URLs selected or visible to send.', 'info');
       return;
     }
 
     const ids = targetImages.map(img => img.id);
     const items = targetImages.map(img => ({ id: img.id, url: img.url, alt: img.alt || '' }));
-    await startBackgroundDispatch(ids, `Sending ${ids.length} URL(s)`, items);
+    await startBackgroundDispatch(ids, `Sending ${ids.length} URL(s)`, items, getArchieDropMeta());
   }
 
-  async function startBackgroundDispatch(targetIds, title, fallbackItems = []) {
+  async function startBackgroundDispatch(targetIds, title, fallbackItems = [], dropMeta = {}) {
     if (ImageStorage.isArchieDropProfile(activeProfile)) {
       const status = await ArchieDropService.getStatus();
       if (!status.installed || !status.authenticated) {
@@ -973,11 +1277,15 @@ document.addEventListener('DOMContentLoaded', () => {
       currentUrl: 'Starting background dispatch...'
     });
 
+    const isArchie = ImageStorage.isArchieDropProfile(activeProfile);
     chrome.runtime.sendMessage({
       type: 'START_BULK_SEND',
       targetIds,
       items: fallbackItems,
-      title
+      title,
+      category: isArchie ? (dropMeta?.category || '') : '',
+      creator: isArchie ? (dropMeta?.creator || '') : '',
+      albumName: isArchie ? (dropMeta?.albumName || '') : ''
     }, (resp) => {
       if (chrome.runtime.lastError || !resp || !resp.success) {
         hideProgressUI();
@@ -992,18 +1300,18 @@ document.addEventListener('DOMContentLoaded', () => {
     if (progressTitle && status.title) progressTitle.textContent = status.title;
     if (progressStep && status.total) progressStep.textContent = `${status.currentIdx || 0} / ${status.total}`;
     if (progressBarFill && status.total) {
-      const pct = Math.round(((status.currentIdx || 0) / status.total) * 100);
-      progressBarFill.style.width = `${pct}%`;
+      const ratio = Math.max(0, Math.min(1, (status.currentIdx || 0) / status.total));
+      progressBarFill.style.transform = `scaleX(${ratio})`;
     }
     if (progressCurrentUrl && status.currentUrl) progressCurrentUrl.textContent = status.currentUrl;
     if (btnCancelSend) {
       btnCancelSend.disabled = false;
-      btnCancelSend.textContent = 'Stop Sending';
+      btnCancelSend.textContent = 'Stop';
     }
   }
 
   function hideProgressUI() {
-    if (progressOverlay) progressOverlay.classList.add('hidden');
+    progressOverlay?.classList.add('hidden');
   }
 
   // ─── Profiles Logic ────────────────────────────────────────────────────────
@@ -1024,6 +1332,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     renderProfileList();
+    syncArchieMetaUI();
   }
 
   function renderProfileList() {
@@ -1051,8 +1360,8 @@ document.addEventListener('DOMContentLoaded', () => {
           ${isArchieDrop
             ? `<button class="btn btn-secondary btn-sm btn-test-drop">Test</button>`
             : `<button class="btn btn-secondary btn-sm btn-edit-p" data-id="${p.id}">Edit</button>
-               <button class="btn btn-secondary btn-sm btn-dup-p" data-id="${p.id}" title="Duplicate profile">Duplicate</button>
-               ${profiles.length > 1 ? `<button class="btn btn-danger btn-sm btn-del-p" data-id="${p.id}">Delete</button>` : ''}`
+               <button class="btn btn-secondary btn-sm btn-dup-p" data-id="${p.id}">Copy</button>
+               ${profiles.length > 1 ? `<button class="btn btn-danger btn-sm btn-del-p" data-id="${p.id}">Del</button>` : ''}`
           }
         </div>
       `;
@@ -1069,13 +1378,13 @@ document.addEventListener('DOMContentLoaded', () => {
             const st = await ArchieDropService.getStatus();
             if (st.installed && st.authenticated) {
               const who = (st.user && (st.user.name || st.user.email)) || 'Signed in';
-              detailEl.style.color = '#15803d';
+              detailEl.style.color = '#255c3a';
               detailEl.textContent = `Connected as ${who}`;
               testBtn.textContent = 'OK';
               showAlert(`Archie Drop connected (${who})`, 'success');
             } else {
               const errMsg = st.error || ArchieDropService.NOT_RUNNING_MSG;
-              detailEl.style.color = '#b91c1c';
+              detailEl.style.color = '#a62639';
               detailEl.textContent = errMsg;
               testBtn.textContent = 'Failed';
               showAlert(errMsg, 'error');
@@ -1094,7 +1403,6 @@ document.addEventListener('DOMContentLoaded', () => {
           await loadProfiles();
           showAlert(`Duplicated profile as "${dup.name}"`, 'success');
         });
-
         const delBtn = row.querySelector('.btn-del-p');
         if (delBtn) {
           delBtn.addEventListener('click', async () => {
@@ -1130,13 +1438,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (editDisableLinkPreview) editDisableLinkPreview.checked = p ? Boolean(p.disableLinkPreview) : false;
 
     if (profileTestResult) profileTestResult.className = 'test-result hidden';
-    if (profileListSection) profileListSection.classList.add('hidden');
-    if (profileEditForm) profileEditForm.classList.remove('hidden');
+    profileListSection?.classList.add('hidden');
+    profileEditForm?.classList.remove('hidden');
   }
 
   function closeProfileEdit() {
-    if (profileEditForm) profileEditForm.classList.add('hidden');
-    if (profileListSection) profileListSection.classList.remove('hidden');
+    profileEditForm?.classList.add('hidden');
+    profileListSection?.classList.remove('hidden');
     editingProfileId = null;
   }
 
@@ -1145,12 +1453,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const chatId = editChatId?.value?.trim() || '';
     const topicId = editTopicId?.value?.trim() || null;
 
-    if (testProfileSpinner) testProfileSpinner.classList.remove('hidden');
+    testProfileSpinner?.classList.remove('hidden');
     if (btnTestProfileConnection) btnTestProfileConnection.disabled = true;
     if (profileTestResult) profileTestResult.className = 'test-result hidden';
 
     const result = await TelegramService.testConnection(token, chatId, topicId);
-    if (testProfileSpinner) testProfileSpinner.classList.add('hidden');
+    testProfileSpinner?.classList.add('hidden');
     if (btnTestProfileConnection) btnTestProfileConnection.disabled = false;
 
     if (profileTestResult) {
@@ -1191,18 +1499,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
     await loadProfiles();
     closeProfileEdit();
-    showAlert('Profile saved successfully!', 'success');
+    showAlert('Profile saved.', 'success');
   }
 
-  // ─── Lightbox Modal ────────────────────────────────────────────────────────
+  // ─── Lightbox & Utilities ──────────────────────────────────────────────────
   function openLightbox(img) {
     if (lightboxImg) lightboxImg.src = img.url;
-    if (lightboxDims) lightboxDims.textContent = (img.width && img.height) ? `${img.width} × ${img.height} px` : (img.format || 'IMAGE');
+    if (lightboxDims) lightboxDims.textContent = (img.width && img.height) ? `${img.width} × ${img.height} px` : (img.format || 'IMG');
     if (lightboxTitle) lightboxTitle.textContent = img.alt || img.url;
-    if (lightboxModal) lightboxModal.classList.remove('hidden');
+    lightboxModal?.classList.remove('hidden');
   }
 
-  // ─── Alert Helper ──────────────────────────────────────────────────────────
   let alertTimer = null;
   function showAlert(msg, type = 'info') {
     if (alertTimer) clearTimeout(alertTimer);
@@ -1210,10 +1517,7 @@ document.addEventListener('DOMContentLoaded', () => {
     alertBanner.className = `alert-banner ${type}`;
     alertBanner.textContent = msg;
     alertBanner.classList.remove('hidden');
-
-    alertTimer = setTimeout(() => {
-      alertBanner.classList.add('hidden');
-    }, 4000);
+    alertTimer = setTimeout(() => alertBanner.classList.add('hidden'), 4000);
   }
 
   function downloadJsonFile(filename, data) {

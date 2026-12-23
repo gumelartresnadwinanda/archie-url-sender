@@ -157,14 +157,21 @@ async function handleAddSingleImage(url, title, pageUrl) {
 
 async function scanTabImages(tabId) {
   try {
-    const results = await chrome.scripting.executeScript({
+    await chrome.scripting.executeScript({
       target: { tabId },
       files: ['scripts/image-extractor.js']
     });
+    const results = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => (typeof globalThis.extractPageImages === 'function' ? globalThis.extractPageImages() : { images: [] })
+    });
 
-    if (results && results[0] && Array.isArray(results[0].result)) {
-      const images = results[0].result;
-      const saveResult = await ImageStorage.addBulkImages(images);
+    const payload = results && results[0] ? results[0].result : null;
+    const images = Array.isArray(payload) ? payload : (Array.isArray(payload?.images) ? payload.images : []);
+
+    if (images.length > 0) {
+      const activeFolderId = await ImageStorage.getActiveFolderId();
+      const saveResult = await ImageStorage.addBulkImages(images, { folderId: activeFolderId });
 
       chrome.notifications.create({
         type: 'basic',
@@ -209,7 +216,7 @@ function stopKeepAlive() {
 }
 
 // Background Bulk Sending Runner
-async function runBackgroundSend(targetIds, title, fallbackItems = []) {
+async function runBackgroundSend(targetIds, title, fallbackItems = [], dropMeta = {}) {
   if (isSending) return;
   isSending = true;
   abortSend = false;
@@ -283,49 +290,53 @@ async function runBackgroundSend(targetIds, title, fallbackItems = []) {
     startKeepAlive();
 
     if (useArchieDrop) {
-      const BATCH_SIZE = 25;
-      for (let i = 0; i < targetItems.length; i += BATCH_SIZE) {
-        if (abortSend) break;
-        const chunk = targetItems.slice(i, i + BATCH_SIZE);
-        sendStatus.currentIdx = Math.min(i + chunk.length, targetItems.length);
-        sendStatus.currentUrl = chunk.length === 1
-          ? (chunk[0].alt || chunk[0].url)
-          : `Archie Drop batch (${chunk.length} links)`;
+      // Send all selected URLs in one single request so Archie Drop keeps them as a single album
+      sendStatus.currentIdx = targetItems.length;
+      sendStatus.currentUrl = targetItems.length === 1
+        ? (targetItems[0].alt || targetItems[0].url)
+        : `Archie Drop single album (${targetItems.length} URLs)`;
 
-        chrome.runtime.sendMessage({ type: 'BULK_SEND_PROGRESS', status: sendStatus }).catch(() => {});
+      chrome.runtime.sendMessage({ type: 'BULK_SEND_PROGRESS', status: sendStatus }).catch(() => {});
 
-        const result = await ArchieDropService.sendUrls(chunk.map(item => item.url));
-        if (result.success) {
-          for (const item of chunk) {
-            if (item.id) await ImageStorage.markStatus(item.id, 'sent');
+      const normalizedMeta = (dropMeta && typeof dropMeta === 'object')
+        ? {
+            category: String(dropMeta.category || '').trim(),
+            creator: String(dropMeta.creator || '').trim(),
+            albumName: String(dropMeta.albumName || '').trim()
           }
-          sendStatus.successCount += chunk.length;
-        } else {
-          fatalError = result.error || ArchieDropService.NOT_RUNNING_MSG;
-          for (const item of chunk) {
-            if (item.id) await ImageStorage.markStatus(item.id, 'failed', fatalError);
-          }
-          sendStatus.failCount += chunk.length;
-          if (result.notInstalled) {
-            abortSend = true;
-            break;
-          }
+        : { category: String(dropMeta || '').trim(), creator: '', albumName: '' };
+
+      const result = await ArchieDropService.sendUrls(targetItems.map(item => item.url), normalizedMeta);
+      if (result.success) {
+        for (const item of targetItems) {
+          if (item.id) await ImageStorage.markStatus(item.id, 'sent');
         }
+        sendStatus.successCount += targetItems.length;
+      } else {
+        fatalError = result.error || ArchieDropService.NOT_RUNNING_MSG;
+        for (const item of targetItems) {
+          if (item.id) await ImageStorage.markStatus(item.id, 'failed', fatalError);
+        }
+        sendStatus.failCount += targetItems.length;
       }
     } else if (profile.sendOnlyUrl && profile.sendMode === 'album' && targetItems.length > 1) {
-      // Send bundled URLs in batches of 10 per message bubble
-      for (let i = 0; i < targetItems.length; i += 10) {
+      // Pack as many URLs per Telegram message as fit within Telegram's 4096-character limit
+      const chunks = TelegramService.chunkUrlBatches(targetItems, profile, 4000);
+      let processed = 0;
+
+      for (let c = 0; c < chunks.length; c++) {
         if (abortSend) break;
-        const chunk = targetItems.slice(i, i + 10);
-        sendStatus.currentIdx = Math.min(i + chunk.length, targetItems.length);
-        sendStatus.currentUrl = `Bulk URLs batch (${chunk.length} links)`;
+        const chunk = chunks[c];
+        processed += chunk.length;
+        sendStatus.currentIdx = processed;
+        sendStatus.currentUrl = `Telegram batch ${c + 1}/${chunks.length} (${chunk.length} URLs)`;
 
         chrome.runtime.sendMessage({ type: 'BULK_SEND_PROGRESS', status: sendStatus }).catch(() => {});
 
         const result = await TelegramService.sendUrlBatch(profile.botToken, profile.chatId, chunk, profile);
         if (result.success) {
           for (const item of chunk) {
-            await ImageStorage.markStatus(item.id, 'sent');
+            if (item.id) await ImageStorage.markStatus(item.id, 'sent');
           }
           sendStatus.successCount += chunk.length;
         } else {
@@ -334,17 +345,17 @@ async function runBackgroundSend(targetIds, title, fallbackItems = []) {
             if (abortSend) break;
             const singleRes = await TelegramService.sendSingleImage(profile.botToken, profile.chatId, item, profile);
             if (singleRes.success) {
-              await ImageStorage.markStatus(item.id, 'sent');
+              if (item.id) await ImageStorage.markStatus(item.id, 'sent');
               sendStatus.successCount++;
             } else {
-              await ImageStorage.markStatus(item.id, 'failed', singleRes.error);
+              if (item.id) await ImageStorage.markStatus(item.id, 'failed', singleRes.error);
               sendStatus.failCount++;
             }
             await TelegramService.sleep(profile.delayMs || 600);
           }
         }
 
-        if (i + 10 < targetItems.length && !abortSend) {
+        if (c + 1 < chunks.length && !abortSend) {
           await TelegramService.sleep(profile.delayMs || 600);
         }
       }
@@ -446,12 +457,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       } else if (message.type === 'SCAN_ACTIVE_TAB') {
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
         if (tab?.id) {
-          const results = await chrome.scripting.executeScript({
+          await chrome.scripting.executeScript({
             target: { tabId: tab.id },
             files: ['scripts/image-extractor.js']
           });
-          const images = (results && results[0] && Array.isArray(results[0].result)) ? results[0].result : [];
-          sendResponse({ success: true, images, tab });
+          const results = await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            func: (sel) => (typeof globalThis.extractPageImages === 'function' ? globalThis.extractPageImages(sel) : { images: [], matchedContainer: false }),
+            args: [message.selector || null]
+          });
+          const payload = results && results[0] ? results[0].result : { images: [], matchedContainer: false };
+          const images = Array.isArray(payload) ? payload : (Array.isArray(payload?.images) ? payload.images : []);
+          sendResponse({ success: true, images, matchedContainer: Boolean(payload?.matchedContainer), tab });
         } else {
           sendResponse({ success: false, error: 'No active tab found' });
         }
@@ -460,7 +477,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ success: true });
       } else if (message.type === 'START_BULK_SEND') {
         if (!isSending) {
-          runBackgroundSend(message.targetIds, message.title, message.items || []);
+          const dropMeta = {
+            category: message.category || '',
+            creator: message.creator || '',
+            albumName: message.albumName || ''
+          };
+          runBackgroundSend(message.targetIds, message.title, message.items || [], dropMeta);
           sendResponse({ success: true });
         } else {
           sendResponse({ success: false, error: 'Already sending' });

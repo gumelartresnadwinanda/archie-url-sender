@@ -1,13 +1,53 @@
 /**
  * Image URL extractor for Archie URL Sender
- * Self-contained DOM extraction logic for web images.
+ * Self-contained DOM extraction logic for web images, with optional container scoping
+ * and excluded-container filtering.
  */
 
-function extractPageImages() {
+function extractPageImages(rootSelector = null, excludeSelectors = []) {
   const baseUrl = document.baseURI || window.location.href;
   const pageTitle = document.title || window.location.hostname;
   const pageUrl = window.location.href;
   const map = new Map();
+
+  let scope = document;
+  let matchedContainer = false;
+  const cleanSelector = typeof rootSelector === 'string' ? rootSelector.trim() : '';
+
+  if (cleanSelector) {
+    try {
+      const el = document.querySelector(cleanSelector);
+      if (el) {
+        scope = el;
+        matchedContainer = true;
+      }
+    } catch {
+      // Invalid selector; fall back to full document
+    }
+  }
+
+  // Collect all excluded DOM subtrees
+  const excludedRoots = [];
+  if (Array.isArray(excludeSelectors)) {
+    for (const rawSel of excludeSelectors) {
+      const sel = typeof rawSel === 'string' ? rawSel.trim() : '';
+      if (!sel) continue;
+      try {
+        document.querySelectorAll(sel).forEach(el => excludedRoots.push(el));
+      } catch {
+        // Ignore invalid exclude selector
+      }
+    }
+  }
+
+  function isExcluded(el) {
+    if (!el || excludedRoots.length === 0) return false;
+    for (let i = 0; i < excludedRoots.length; i++) {
+      const ex = excludedRoots[i];
+      if (ex === el || ex.contains(el)) return true;
+    }
+    return false;
+  }
 
   const IMAGE_EXT_REGEX = /\.(jpe?g|png|webp|gif|svg|avif|bmp)(\?.*)?$/i;
 
@@ -76,6 +116,7 @@ function extractPageImages() {
 
       map.set(absUrl, {
         id: 'img_' + Math.random().toString(36).substring(2, 9) + '_' + Date.now(),
+        kind: 'image',
         url: absUrl,
         alt: (meta.alt || meta.title || pageTitle || '').trim(),
         width: w,
@@ -88,15 +129,24 @@ function extractPageImages() {
     } catch {}
   }
 
+  function queryIncludingSelf(selector) {
+    const list = Array.from(scope.querySelectorAll(selector));
+    if (scope !== document && typeof scope.matches === 'function' && scope.matches(selector)) {
+      list.unshift(scope);
+    }
+    return list;
+  }
+
   // 1. Scan <img> elements
   try {
-    document.querySelectorAll('img').forEach(img => {
+    queryIncludingSelf('img').forEach(img => {
+      if (isExcluded(img)) return;
       const w = img.naturalWidth || img.clientWidth || 0;
       const h = img.naturalHeight || img.clientHeight || 0;
       const alt = img.alt || img.title || '';
 
       const parentA = img.closest('a');
-      if (parentA && parentA.href && IMAGE_EXT_REGEX.test(parentA.href)) {
+      if (parentA && !isExcluded(parentA) && parentA.href && IMAGE_EXT_REGEX.test(parentA.href)) {
         add(parentA.href, { width: Math.max(w, 1000), height: Math.max(h, 1000), alt });
       }
 
@@ -117,7 +167,8 @@ function extractPageImages() {
 
   // 2. Picture source elements
   try {
-    document.querySelectorAll('picture source[srcset]').forEach(s => {
+    queryIncludingSelf('picture source[srcset]').forEach(s => {
+      if (isExcluded(s)) return;
       const best = parseSrcset(s.getAttribute('srcset'));
       if (best.length > 0) add(best[0]);
     });
@@ -125,7 +176,8 @@ function extractPageImages() {
 
   // 3. Standalone image links
   try {
-    document.querySelectorAll('a[href]').forEach(a => {
+    queryIncludingSelf('a[href]').forEach(a => {
+      if (isExcluded(a)) return;
       const href = a.getAttribute('href');
       if (href && IMAGE_EXT_REGEX.test(href)) {
         add(href, { alt: a.textContent || a.title || 'Linked Image' });
@@ -133,20 +185,24 @@ function extractPageImages() {
     });
   } catch {}
 
-  // 4. OpenGraph / Twitter meta cards
-  try {
-    document.querySelectorAll('meta[property="og:image"], meta[name="twitter:image"]').forEach(m => {
-      const c = m.getAttribute('content');
-      if (c) add(c, { width: 1200, height: 630, alt: pageTitle });
-    });
-  } catch {}
+  // 4. OpenGraph / Twitter meta cards (full-page scans only)
+  if (!matchedContainer) {
+    try {
+      document.querySelectorAll('meta[property="og:image"], meta[name="twitter:image"]').forEach(m => {
+        const c = m.getAttribute('content');
+        if (c) add(c, { width: 1200, height: 630, alt: pageTitle });
+      });
+    } catch {}
+  }
 
   // 5. Prominent CSS Backgrounds
   try {
-    const bgElements = document.querySelectorAll('header, section, article, div[class*="hero"], div[class*="banner"], div[class*="thumb"], div[class*="cover"], figure');
-    const limit = Math.min(bgElements.length, 100);
+    const bgSelector = 'header, section, article, div[class*="hero"], div[class*="banner"], div[class*="thumb"], div[class*="cover"], div[class*="card"], div[class*="item"], figure';
+    const bgElements = queryIncludingSelf(bgSelector);
+    const limit = Math.min(bgElements.length, 150);
     for (let i = 0; i < limit; i++) {
       const el = bgElements[i];
+      if (isExcluded(el)) continue;
       const bg = window.getComputedStyle(el).backgroundImage;
       if (bg && bg !== 'none' && bg.includes('url(')) {
         const match = bg.match(/url\(['"]?(.*?)['"]?\)/i);
@@ -158,7 +214,12 @@ function extractPageImages() {
     }
   } catch {}
 
-  return Array.from(map.values());
+  return {
+    images: Array.from(map.values()),
+    matchedContainer,
+    excludedCount: excludedRoots.length,
+    selector: cleanSelector
+  };
 }
 
 if (typeof globalThis !== 'undefined') {

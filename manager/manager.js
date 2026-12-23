@@ -602,7 +602,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           </div>
           <div class="profile-detail-row">
             <span>Send Mode:</span>
-            <strong>Batch URLs (25/request)</strong>
+            <strong>Single album (all URLs at once)</strong>
           </div>
           <div class="profile-detail-row">
             <span>Auth:</span>
@@ -630,7 +630,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           </div>
           <div class="profile-detail-row">
             <span>Send Mode:</span>
-            <strong>${p.sendMode === 'album' ? 'URL batches (10/msg)' : 'Individual URLs'}</strong>
+            <strong>${p.sendMode === 'album' ? 'URL batches (max/msg)' : 'Individual URLs'}</strong>
           </div>
           <div class="profile-detail-row">
             <span>Delay:</span>

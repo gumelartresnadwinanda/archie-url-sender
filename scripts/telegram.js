@@ -343,7 +343,42 @@
     },
 
     /**
-     * Send multiple URLs bundled into a single text message bubble (up to 10 URLs per message)
+     * Split items into the fewest possible text-message chunks that fit within
+     * Telegram's 4096-character sendMessage limit without truncating any URL.
+     */
+    chunkUrlBatches(imageItems, settings = {}, maxChars = 4000) {
+      if (!Array.isArray(imageItems) || imageItems.length === 0) return [];
+      const format = settings.captionFormat || 'title_and_url';
+      const separator = (format === 'url_only' || format === 'none') ? '\n' : '\n\n';
+      const sepLen = separator.length;
+
+      const chunks = [];
+      let currentChunk = [];
+      let currentLen = 0;
+
+      for (const item of imageItems) {
+        const line = this.formatCaption(item, settings) || item.url || '';
+        if (!line) continue;
+        const addedLen = currentChunk.length === 0 ? line.length : sepLen + line.length;
+
+        if (currentChunk.length > 0 && currentLen + addedLen > maxChars) {
+          chunks.push(currentChunk);
+          currentChunk = [item];
+          currentLen = line.length;
+        } else {
+          currentChunk.push(item);
+          currentLen += addedLen;
+        }
+      }
+
+      if (currentChunk.length > 0) {
+        chunks.push(currentChunk);
+      }
+      return chunks;
+    },
+
+    /**
+     * Send multiple URLs bundled into a single text message bubble
      */
     async sendUrlBatch(botToken, chatId, imageItems, settings = {}) {
       const cleanToken = (botToken || '').trim();

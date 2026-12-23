@@ -8,8 +8,24 @@
     IMAGES: 'bis_images',
     PROFILES: 'bis_profiles',
     ACTIVE_PROFILE_ID: 'bis_active_profile_id',
-    SLIDER_PREFS: 'bis_slider_prefs'
+    SLIDER_PREFS: 'bis_slider_prefs',
+    FOLDERS: 'bis_folders',
+    ACTIVE_FOLDER_ID: 'bis_active_folder_id',
+    SITE_CONTAINERS: 'bis_site_containers',
+    SCAN_DRAFT: 'bis_scan_draft',
+    ARCHIE_META: 'bis_archie_meta'
   };
+
+  const DEFAULT_FOLDER_ID = 'default';
+
+  function makeDefaultFolder() {
+    return {
+      id: DEFAULT_FOLDER_ID,
+      name: 'Saved Images',
+      isDefault: true,
+      createdAt: 0
+    };
+  }
 
   const DEFAULT_PROFILE_SETTINGS = {
     delayMs: 600,
@@ -60,6 +76,7 @@
 
   const ImageStorage = {
     ARCHIE_DROP_PROFILE_ID,
+    DEFAULT_FOLDER_ID,
 
     isArchieDropProfile(profile) {
       return Boolean(profile && (profile.transport === 'archie-drop' || profile.id === ARCHIE_DROP_PROFILE_ID));
@@ -390,6 +407,258 @@
       await chrome.storage.local.set({ [STORAGE_KEYS.SLIDER_PREFS]: prefs });
     },
 
+    // ─── Folders (Image Collections) ──────────────────────────────────────────
+
+    async getFolders() {
+      const result = await chrome.storage.local.get(STORAGE_KEYS.FOLDERS);
+      let folders = result[STORAGE_KEYS.FOLDERS];
+      if (!Array.isArray(folders) || folders.length === 0) {
+        folders = [makeDefaultFolder()];
+        await chrome.storage.local.set({ [STORAGE_KEYS.FOLDERS]: folders });
+      } else if (!folders.some(f => f.id === DEFAULT_FOLDER_ID)) {
+        folders.unshift(makeDefaultFolder());
+        await chrome.storage.local.set({ [STORAGE_KEYS.FOLDERS]: folders });
+      }
+      return folders;
+    },
+
+    async saveFolders(folders) {
+      await chrome.storage.local.set({ [STORAGE_KEYS.FOLDERS]: folders });
+      return folders;
+    },
+
+    async getActiveFolderId() {
+      const folders = await this.getFolders();
+      const result = await chrome.storage.local.get(STORAGE_KEYS.ACTIVE_FOLDER_ID);
+      const storedId = result[STORAGE_KEYS.ACTIVE_FOLDER_ID];
+      if (storedId && folders.some(f => f.id === storedId)) {
+        return storedId;
+      }
+      await chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_FOLDER_ID]: DEFAULT_FOLDER_ID });
+      return DEFAULT_FOLDER_ID;
+    },
+
+    async setActiveFolderId(id) {
+      await chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_FOLDER_ID]: id || DEFAULT_FOLDER_ID });
+    },
+
+    async createFolder(name) {
+      const cleanName = String(name || '').trim();
+      if (!cleanName) throw new Error('Folder name cannot be empty');
+      const folders = await this.getFolders();
+      const existing = folders.find(f => f.name.toLowerCase() === cleanName.toLowerCase());
+      if (existing) {
+        await this.setActiveFolderId(existing.id);
+        return { folder: existing, existed: true };
+      }
+      const folder = {
+        id: genId('folder_'),
+        name: cleanName,
+        isDefault: false,
+        createdAt: Date.now()
+      };
+      folders.push(folder);
+      await this.saveFolders(folders);
+      await this.setActiveFolderId(folder.id);
+      return { folder, existed: false };
+    },
+
+    async renameFolder(id, newName) {
+      const cleanName = String(newName || '').trim();
+      if (!cleanName) throw new Error('Folder name cannot be empty');
+      const folders = await this.getFolders();
+      const target = folders.find(f => f.id === id);
+      if (!target) return null;
+      target.name = cleanName;
+      await this.saveFolders(folders);
+      return target;
+    },
+
+    async updateFolderMeta(id, meta = {}) {
+      const folders = await this.getFolders();
+      const target = folders.find(f => f.id === id);
+      if (!target) return null;
+      if ('creator' in meta) target.creator = String(meta.creator || '').trim();
+      if ('albumName' in meta) target.albumName = String(meta.albumName || '').trim();
+      await this.saveFolders(folders);
+      return target;
+    },
+
+    async getArchieMeta() {
+      const result = await chrome.storage.local.get(STORAGE_KEYS.ARCHIE_META);
+      const raw = result[STORAGE_KEYS.ARCHIE_META] || {};
+      return {
+        creator: String(raw.creator || ''),
+        albumName: String(raw.albumName || '')
+      };
+    },
+
+    async saveArchieMeta(meta = {}) {
+      const clean = {
+        creator: String(meta.creator || '').trim(),
+        albumName: String(meta.albumName || '').trim()
+      };
+      await chrome.storage.local.set({ [STORAGE_KEYS.ARCHIE_META]: clean });
+      return clean;
+    },
+
+    async deleteFolder(id) {
+      if (id === DEFAULT_FOLDER_ID) {
+        throw new Error('Cannot delete the default folder.');
+      }
+      const folders = await this.getFolders();
+      const filtered = folders.filter(f => f.id !== id);
+      await this.saveFolders(filtered);
+
+      const images = await this.getImages();
+      const remainingImages = images.filter(img => !(img.kind !== 'link' && (img.folderId || DEFAULT_FOLDER_ID) === id));
+      if (remainingImages.length !== images.length) {
+        await this.saveImages(remainingImages);
+      }
+
+      const activeId = await this.getActiveFolderId();
+      if (activeId === id) {
+        await this.setActiveFolderId(DEFAULT_FOLDER_ID);
+      }
+      return filtered;
+    },
+
+    // ─── Per-Site Container Rules (Include + Exclusions) ──────────────────────
+
+    async getSiteContainers() {
+      const result = await chrome.storage.local.get(STORAGE_KEYS.SITE_CONTAINERS);
+      return result[STORAGE_KEYS.SITE_CONTAINERS] || {};
+    },
+
+    normalizeSiteRule(raw) {
+      if (!raw || typeof raw !== 'object') {
+        return { include: null, excludes: [] };
+      }
+      // Migrate legacy { selector, label } shape seamlessly
+      if (raw.selector && !('include' in raw)) {
+        return {
+          include: { selector: String(raw.selector), label: String(raw.label || raw.selector) },
+          excludes: []
+        };
+      }
+      const include = raw.include && raw.include.selector
+        ? { selector: String(raw.include.selector), label: String(raw.include.label || raw.include.selector) }
+        : null;
+      const excludes = Array.isArray(raw.excludes)
+        ? raw.excludes
+            .filter(item => item && item.selector)
+            .map(item => ({ selector: String(item.selector), label: String(item.label || item.selector) }))
+        : [];
+      return { include, excludes };
+    },
+
+    async getSiteRules(hostname) {
+      if (!hostname) return { include: null, excludes: [] };
+      const map = await this.getSiteContainers();
+      return this.normalizeSiteRule(map[hostname.toLowerCase()]);
+    },
+
+    async getSiteContainer(hostname) {
+      const rules = await this.getSiteRules(hostname);
+      return rules.include;
+    },
+
+    async setSiteInclude(hostname, container) {
+      if (!hostname || !container || !container.selector) return null;
+      const map = await this.getSiteContainers();
+      const key = hostname.toLowerCase();
+      const current = this.normalizeSiteRule(map[key]);
+      current.include = {
+        selector: String(container.selector),
+        label: String(container.label || container.selector)
+      };
+      map[key] = { ...current, updatedAt: Date.now() };
+      await chrome.storage.local.set({ [STORAGE_KEYS.SITE_CONTAINERS]: map });
+      return current;
+    },
+
+    async setSiteContainer(hostname, container) {
+      const updated = await this.setSiteInclude(hostname, container);
+      return updated ? updated.include : null;
+    },
+
+    async clearSiteInclude(hostname) {
+      if (!hostname) return { include: null, excludes: [] };
+      const map = await this.getSiteContainers();
+      const key = hostname.toLowerCase();
+      const current = this.normalizeSiteRule(map[key]);
+      current.include = null;
+      if (current.excludes.length === 0) {
+        delete map[key];
+      } else {
+        map[key] = { ...current, updatedAt: Date.now() };
+      }
+      await chrome.storage.local.set({ [STORAGE_KEYS.SITE_CONTAINERS]: map });
+      return current;
+    },
+
+    async clearSiteContainer(hostname) {
+      await this.clearSiteInclude(hostname);
+    },
+
+    async addSiteExclude(hostname, container) {
+      if (!hostname || !container || !container.selector) return null;
+      const map = await this.getSiteContainers();
+      const key = hostname.toLowerCase();
+      const current = this.normalizeSiteRule(map[key]);
+      const selector = String(container.selector);
+      const label = String(container.label || selector);
+      if (!current.excludes.some(item => item.selector === selector)) {
+        current.excludes.push({ selector, label });
+      }
+      map[key] = { ...current, updatedAt: Date.now() };
+      await chrome.storage.local.set({ [STORAGE_KEYS.SITE_CONTAINERS]: map });
+      return current;
+    },
+
+    async removeSiteExclude(hostname, selector) {
+      if (!hostname || !selector) return { include: null, excludes: [] };
+      const map = await this.getSiteContainers();
+      const key = hostname.toLowerCase();
+      const current = this.normalizeSiteRule(map[key]);
+      current.excludes = current.excludes.filter(item => item.selector !== selector);
+      if (!current.include && current.excludes.length === 0) {
+        delete map[key];
+      } else {
+        map[key] = { ...current, updatedAt: Date.now() };
+      }
+      await chrome.storage.local.set({ [STORAGE_KEYS.SITE_CONTAINERS]: map });
+      return current;
+    },
+
+    async clearSiteExcludes(hostname) {
+      if (!hostname) return { include: null, excludes: [] };
+      const map = await this.getSiteContainers();
+      const key = hostname.toLowerCase();
+      const current = this.normalizeSiteRule(map[key]);
+      current.excludes = [];
+      if (!current.include) {
+        delete map[key];
+      } else {
+        map[key] = { ...current, updatedAt: Date.now() };
+      }
+      await chrome.storage.local.set({ [STORAGE_KEYS.SITE_CONTAINERS]: map });
+      return current;
+    },
+
+    // ─── Ephemeral Page Scan Draft ────────────────────────────────────────────
+
+    async getScanDraft() {
+      const result = await chrome.storage.local.get(STORAGE_KEYS.SCAN_DRAFT);
+      return Array.isArray(result[STORAGE_KEYS.SCAN_DRAFT]) ? result[STORAGE_KEYS.SCAN_DRAFT] : [];
+    },
+
+    async saveScanDraft(items) {
+      const list = Array.isArray(items) ? items : [];
+      await chrome.storage.local.set({ [STORAGE_KEYS.SCAN_DRAFT]: list });
+      return list;
+    },
+
     // ─── Images Storage & Queue ───────────────────────────────────────────────
 
     async getImages() {
@@ -413,9 +682,11 @@
         return { item: images[existingIndex], isDuplicate: true };
       }
 
+      const kind = item.kind === 'link' ? 'link' : 'image';
       const newImage = {
         id: item.id || genId('img_'),
-        kind: item.kind === 'link' ? 'link' : 'image',
+        kind,
+        folderId: kind === 'link' ? null : (item.folderId || DEFAULT_FOLDER_ID),
         url: item.url,
         alt: item.alt || '',
         width: item.width || 0,
@@ -435,10 +706,20 @@
       return { item: newImage, isDuplicate: false };
     },
 
-    async addBulkImages(items) {
+    async addBulkImages(items, options = {}) {
       if (!items || !items.length) return { added: 0, duplicates: 0, items: [] };
       const images = await this.getImages();
-      const existingMap = new Set(images.map(img => img.url.toLowerCase()));
+      const targetFolderId = options.folderId || DEFAULT_FOLDER_ID;
+      const dedupeByFolder = Boolean(options.folderId);
+
+      const existingMap = new Set(
+        images.map(img => {
+          const u = (img.url || '').toLowerCase();
+          if (!dedupeByFolder) return u;
+          const fId = img.kind === 'link' ? '__link__' : (img.folderId || DEFAULT_FOLDER_ID);
+          return `${fId}::${u}`;
+        })
+      );
 
       let addedCount = 0;
       let duplicateCount = 0;
@@ -447,14 +728,21 @@
       for (const raw of items) {
         if (!raw || !raw.url) continue;
         const cleanUrl = raw.url.trim();
-        if (existingMap.has(cleanUrl.toLowerCase())) {
+        const kind = raw.kind === 'link' ? 'link' : 'image';
+        const folderId = kind === 'link' ? null : (raw.folderId || targetFolderId);
+        const dedupeKey = dedupeByFolder
+          ? `${kind === 'link' ? '__link__' : folderId}::${cleanUrl.toLowerCase()}`
+          : cleanUrl.toLowerCase();
+
+        if (existingMap.has(dedupeKey)) {
           duplicateCount++;
           continue;
         }
 
         const newImg = {
-          id: raw.id || genId('img_'),
-          kind: raw.kind === 'link' ? 'link' : 'image',
+          id: genId('img_'),
+          kind,
+          folderId,
           url: cleanUrl,
           alt: raw.alt || '',
           width: raw.width || 0,
@@ -470,7 +758,7 @@
         };
 
         images.unshift(newImg);
-        existingMap.add(cleanUrl.toLowerCase());
+        existingMap.add(dedupeKey);
         newItems.push(newImg);
         addedCount++;
       }
